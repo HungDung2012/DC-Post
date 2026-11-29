@@ -16,7 +16,9 @@ với xác thực service và quyền riêng. Task 14 đã có [API Customer t�
 giới hạn quyền sở hữu và giữ snapshot khi Shipping lỗi. Task 15 đã có
 [scheduler MySQL và atomic claim](docs/references/shipment-synchronization.md), gửi CASH
 và chặn VNPAY khi chưa có dữ liệu thanh toán xác minh. Task 16 đã có phục hồi sau
-restart, đối soát UNKNOWN và retry có backoff khi đủ bằng chứng an toàn. Thanh toán có tạo attempt, IPN và query tại Tasks 20–21; CASH/lịch sử và hoàn tiền còn ở các task sau.
+restart, đối soát UNKNOWN và retry có backoff khi đủ bằng chứng an toàn. Thanh toán có tạo attempt, IPN và query tại Tasks 20–21.
+Task 22 đã có xác nhận CASH qua service có quyền và lịch sử thanh toán theo quyền
+sở hữu, chống thu trùng; không thêm bảng. Hủy/hoàn tiền còn ở Tasks 23–24.
 Task 17 chuẩn hóa [Customer API và error contract](docs/customer-api.md): phân trang
 dùng `items`, validation dùng `fieldErrors`, Problem Details có correlation ID.
 Swagger tại `/swagger-ui/index.html` có năm nhóm auth/customer/internal/public/payments;
@@ -25,7 +27,7 @@ Task 10 đã có Interface/HTTP Adapter và mock
 server độc lập; giao thức mô phỏng chưa phải API Contract Go chính thức.
 Xem [bằng chứng checkpoint](docs/verification/2026-11-24-identity-checkpoint.md)
 và [cách gọi API xác thực](docs/references/customer-auth-api.md).
-Checkpoint mới nhất: [API/error contract, 205 test trên Java/MySQL cục bộ](docs/verification/2026-11-29-customer-api-checkpoint.md).
+Checkpoint mới nhất: [CASH và lịch sử thanh toán](docs/verification/2026-11-29-cash-payment-checkpoint.md).
 
 ## Yêu cầu môi trường
 

@@ -10,6 +10,30 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 public interface PaymentRepository extends JpaRepository<Payment, Long> {
+    @Query(value="""
+        SELECT new com.dcpost.customer.payment.dto.PaymentSummary(p.id,p.shipmentId,s.trackingCode,p.amount,
+            p.paymentMethod,p.status,p.transactionRef,p.createdAt,p.updatedAt,p.paidAt,p.expiresAt)
+        FROM Payment p JOIN Shipment s ON s.id=p.shipmentId
+        WHERE s.customerId=:customerId AND (:shipmentId IS NULL OR p.shipmentId=:shipmentId)
+            AND (:method IS NULL OR p.paymentMethod=:method) AND (:status IS NULL OR p.status=:status)
+        ORDER BY p.createdAt DESC,p.id DESC
+        """,countQuery="""
+        SELECT COUNT(p) FROM Payment p JOIN Shipment s ON s.id=p.shipmentId
+        WHERE s.customerId=:customerId AND (:shipmentId IS NULL OR p.shipmentId=:shipmentId)
+            AND (:method IS NULL OR p.paymentMethod=:method) AND (:status IS NULL OR p.status=:status)
+        """)
+    org.springframework.data.domain.Page<com.dcpost.customer.payment.dto.PaymentSummary> findOwned(
+            @Param("customerId") long customerId,@Param("shipmentId") Long shipmentId,
+            @Param("method") com.dcpost.customer.shipment.model.PaymentMethod method,
+            @Param("status") com.dcpost.customer.payment.model.PaymentStatus status,org.springframework.data.domain.Pageable pageable);
+
+    @Query("""
+        SELECT new com.dcpost.customer.payment.dto.PaymentSummary(p.id,p.shipmentId,s.trackingCode,p.amount,
+            p.paymentMethod,p.status,p.transactionRef,p.createdAt,p.updatedAt,p.paidAt,p.expiresAt)
+        FROM Payment p JOIN Shipment s ON s.id=p.shipmentId WHERE s.customerId=:customerId AND p.id=:id
+        """)
+    Optional<com.dcpost.customer.payment.dto.PaymentSummary> findOwnedDetail(@Param("customerId") long customerId,@Param("id") long id);
+
     Optional<Payment> findByTransactionRef(String transactionRef);
 
     @Query(value = "SELECT shipment_id FROM payments WHERE transaction_ref=:ref", nativeQuery = true)

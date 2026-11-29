@@ -14,7 +14,7 @@
 
 **Cập nhật bắt buộc ngày 24/11/2026:** Chủ dự án yêu cầu bỏ Docker khi code/test vì máy thiếu bộ nhớ. Không tự chạy Docker, build image hoặc khởi động container. Backend chạy trực tiếp bằng Java/Maven; Frontend bằng Vite; dùng MySQL đã cài trên máy. `mvn test` chỉ chạy test nghiệp vụ/HTTP không cần database; profile `integration` chạy riêng khi MySQL test cục bộ đã cấu hình. Maven và JVM test giới hạn heap 256 MB, 2 CPU; thực hiện tuần tự. Các bằng chứng Docker ở checkpoint trước chỉ là lịch sử, không phải hướng dẫn tiếp tục.
 
-Ngày lập: 24/11/2026. Design và implementation plan đã được chủ dự án duyệt; đang triển khai. Tasks 01–17 và 19 đã được triển khai và review. Task 18 đã đối chiếu protocol/tài liệu và review, còn gate Sandbox merchant/IPN/refund cuối cùng chưa xác minh; được tiếp tục schema/fixture theo plan. Task 20 đã triển khai và review, toàn suite 246 tests đạt (107 JVM/HTTP + 139 MySQL), bằng chứng tại `docs/verification/2026-11-29-vnpay-payment-attempt-checkpoint.md`. Task 21 đã triển khai và review, 276 tests đạt (117 JVM/HTTP + 159 MySQL), xem `docs/verification/2026-11-29-vnpay-callback-checkpoint.md`. Tasks 22–34 chưa triển khai. Checkpoint Task 19 ngày 29/11/2026 đã xác minh 224 test (95 test nghiệp vụ/HTTP và 129 test MySQL cục bộ), không Docker. Bằng chứng tại `docs/verification/2026-11-29-financial-schema-checkpoint.md`; Task 18 tại `docs/verification/2026-11-29-vnpay-readiness-checkpoint.md`. Các checkpoint trước giữ làm lịch sử. Các snippet dưới đây là hướng dẫn, không thay thế source và báo cáo kiểm thử thực tế.
+Ngày lập: 24/11/2026. Design và implementation plan đã được chủ dự án duyệt; đang triển khai. Tasks 01–17 và 19 đã được triển khai và review. Task 18 đã đối chiếu protocol/tài liệu và review, còn gate Sandbox merchant/IPN/refund cuối cùng chưa xác minh; được tiếp tục schema/fixture theo plan. Task 20 đã triển khai và review, toàn suite 246 tests đạt (107 JVM/HTTP + 139 MySQL), bằng chứng tại `docs/verification/2026-11-29-vnpay-payment-attempt-checkpoint.md`. Task 21 đã triển khai và review, 276 tests đạt (117 JVM/HTTP + 159 MySQL), xem `docs/verification/2026-11-29-vnpay-callback-checkpoint.md`. Task 22: 294 tests (117 JVM/HTTP + 177 MySQL); checkpoint `docs/verification/2026-11-29-cash-payment-checkpoint.md`. Tasks 23–34 chưa triển khai. Checkpoint Task 19 ngày 29/11/2026 đã xác minh 224 test (95 test nghiệp vụ/HTTP và 129 test MySQL cục bộ), không Docker. Bằng chứng tại `docs/verification/2026-11-29-financial-schema-checkpoint.md`; Task 18 tại `docs/verification/2026-11-29-vnpay-readiness-checkpoint.md`. Các checkpoint trước giữ làm lịch sử. Các snippet dưới đây là hướng dẫn, không thay thế source và báo cáo kiểm thử thực tế.
 
 Nguồn: `PROJECT_SPEC.md` và `docs/superpowers/specs/2026-11-24-customer-service-design.md`. Không thay đổi nghiệp vụ đã thống nhất. Không thêm bảng, role, service hoặc framework kiểm thử Frontend.
 
@@ -459,11 +459,17 @@ Merchant/IPN/refund Sandbox thực tế của Task 18 vẫn chưa xác minh.
 
 **Files:** Create `customer-service/src/main/java/com/dcpost/customer/payment/service/CashPaymentService.java`, `customer-service/src/main/java/com/dcpost/customer/payment/controller/InternalPaymentController.java`, `customer-service/src/main/java/com/dcpost/customer/payment/service/PaymentQueryService.java`, `test/backend/src/test/java/com/dcpost/customer/payment/CashPaymentIT.java`, `test/backend/src/test/java/com/dcpost/customer/payment/PaymentOwnershipIT.java`.
 
-- [ ] RED cho internal key sai/quyền thiếu, CUSTOMER tự xác nhận, biên nhận trùng, số tiền sai, đơn VNPAY nhận CASH sai phương thức và lịch sử của customer khác.
-- [ ] `POST /api/v1/internal/shipments/{id}/cash-confirmations` yêu cầu principal có permission và external receipt reference; số tiền phải khớp phí backend, lock shipment chống ghi PAID hai lần.
-- [ ] Cùng receipt trả kết quả cũ; receipt khác khi đơn đã PAID không tạo giao dịch thu mới. Nếu thông báo thu tiền thực tế tới sau hủy, giữ thông tin để phối hợp thay vì hoàn qua VNPay.
-- [ ] Tạo GET payment list/detail theo customer ownership qua shipment; expose đủ dữ liệu cho trang kết quả query sau Return URL.
-- [ ] Install/test hai class; không thêm UI thu tiền. Commit `feat: confirm cash payments through trusted internal api`.
+- [x] RED cho internal key sai/quyền thiếu, CUSTOMER tự xác nhận, biên nhận trùng, số tiền sai, đơn VNPAY nhận CASH sai phương thức và lịch sử của customer khác.
+- [x] `POST /api/v1/internal/shipments/{id}/cash-confirmations` yêu cầu principal có permission và external receipt reference; số tiền phải khớp phí backend, lock shipment chống ghi PAID hai lần.
+- [x] Cùng receipt trả kết quả cũ; receipt khác khi đơn đã PAID không tạo giao dịch thu mới. Nếu thông báo thu tiền thực tế tới sau hủy, giữ thông tin để phối hợp thay vì hoàn qua VNPay.
+- [x] Tạo GET payment list/detail theo customer ownership qua shipment; expose đủ dữ liệu cho trang kết quả query sau Return URL.
+- [x] Install/test hai class; không thêm UI thu tiền. Commit dự kiến `feat: confirm cash payments through trusted internal api`.
+
+Checkpoint Task 22: 294 tests đạt (117 JVM/HTTP + 177 MySQL), không thêm migration.
+Receipt scoped theo service trong transaction_ref hiện có; transaction CASH dùng
+READ_COMMITTED để tránh deadlock gap lock giữa hai vận đơn, giữ khóa shipment và
+unique receipt. Timestamp chuẩn microsecond cho replay. Review độc lập không còn
+Critical/Important; xem `docs/verification/2026-11-29-cash-payment-checkpoint.md`.
 
 ## Task 23: Hủy local/external và tránh race với scheduler
 

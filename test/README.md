@@ -39,9 +39,9 @@ thứ hai; hai database và tài khoản được phân quyền riêng có thể
 `test/compose.yml` chỉ được giữ làm tham chiếu lịch sử, không được tự khởi chạy trên máy này.
 
 Hiện có 117 test nghiệp vụ/HTTP (45 identity/auth/profile, 18 adapter, 1 tracking generator,
-18 tạo đơn/biểu diễn lỗi HTTP, 3 query/enrichment, 10 sync/scheduler/config, 22 VNPay signing/URL/service/query/scheduler) và 159 integration tests MySQL (27 identity/auth/profile,
+18 tạo đơn/biểu diễn lỗi HTTP, 3 query/enrichment, 10 sync/scheduler/config, 22 VNPay signing/URL/service/query/scheduler) và 177 integration tests MySQL (27 identity/auth/profile,
 8 schema vận đơn, 4 persistence/domain, 6 tạo đơn/idempotency, 9 counter API, 13 Customer shipment API,
-14 sync/atomic claim, 17 recovery/retry, 12 error/API contract, 19 financial schema/persistence/concurrency, 10 VNPay payment attempt, 20 IPN/reconciliation/paid sync). Checkpoint Task 21 đã chạy toàn bộ 276 test trên Java/MySQL cục bộ, không Docker.
+14 sync/atomic claim, 17 recovery/retry, 12 error/API contract, 19 financial schema/persistence/concurrency, 10 VNPay payment attempt, 20 IPN/reconciliation/paid sync, 18 CASH/payment ownership). Checkpoint Task 22 đã chạy toàn bộ 294 test trên Java/MySQL cục bộ, không Docker.
 Các ca mới kiểm tra chuẩn hóa snapshot, xác minh phí, replay trước dependency,
 hai request đồng thời cùng key (cùng hoặc khác payload), retry collision tracking,
 rollback toàn bộ khi một item lỗi và HTTP dependency chạy ngoài transaction.
@@ -125,4 +125,13 @@ IPN thắng query cũ, worker cũ không ghi đè lease mới, một submit VNPA
 Shipping lỗi giữ PAID, retry chắc chắn chưa gửi và chặn resubmit sau hủy.
 Probe bỏ lease guard làm regression Test_reconcile_008 fail; guard đã khôi phục,
 full suite cuối đạt. Test profile tắt cả hai scheduler, không ảnh hưởng app config.
-OpenAPI hiện 14 path/16 operation. Sandbox thật vẫn chưa chạy.
+OpenAPI tại Task 21 có 14 path/16 operation. Sandbox thật vẫn chưa chạy.
+
+Task 22: CashPaymentIT có 11 ca xác nhận, phân quyền, kiểm tra số tiền/phương thức,
+replay đúng timestamp, late CASH sau hủy và 3 dạng race. Race cùng biên nhận trên
+hai vận đơn lặp 5 lần với transaction thật; regression bắt MySQL 1213 dưới
+REPEATABLE READ, đã sửa transaction CASH sang READ_COMMITTED để tránh gap lock.
+Shipment vẫn khóa và unique transaction_ref vẫn bảo vệ ghi trùng.
+PaymentOwnershipIT có 7 ca list/count/pagination/filter, foreign/guest/anonymous,
+safe projection và GET không mutation. ErrorResponseIT xác minh OpenAPI hiện có
+17 path/19 operation, security riêng và lỗi CASH/payment detail.

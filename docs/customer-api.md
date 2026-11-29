@@ -1,6 +1,6 @@
 # Customer API v1
 
-Cập nhật Task 21, 29/11/2026. Base URL development: `http://localhost:18080`.
+Cập nhật Task 22, 29/11/2026. Base URL development: `http://localhost:18080`.
 Tài liệu này mô tả API đã triển khai do Customer Backend sở hữu. Không định nghĩa
 API Contract cho backend Go, Pricing, Warehouse hoặc nghiệp vụ vận chuyển.
 
@@ -24,11 +24,53 @@ API Contract cho backend Go, Pricing, Warehouse hoặc nghiệp vụ vận chuy�
 | payments | GET | `/api/v1/payments/vnpay/ipn` | 200, RspCode/Message | Chữ ký VNPay |
 | payments | GET | `/api/v1/payments/vnpay/return` | 302, trang kết quả cố định | Điều hướng |
 | internal | POST | `/api/v1/internal/shipments` | 201, ShipmentCreated | X-API-Key + Idempotency-Key |
+| internal | POST | `/api/v1/internal/shipments/{id}/cash-confirmations` | 200, CashConfirmationResponse | X-API-Key, CASH_PAYMENT_CONFIRM |
+| customer | GET | `/api/v1/customer/payments` | 200, trang giao dịch | Bearer |
+| customer | GET | `/api/v1/customer/payments/{id}` | 200, PaymentSummary | Bearer |
 
-Hiện có 14 path, 16 operation. Không có API sửa/xóa vận đơn. API lịch sử thanh toán/refund,
+Hiện có 17 path, 19 operation. Không có API sửa/xóa vận đơn. API lịch sử refund,
 hủy, tra cứu công khai, dashboard, báo phí và danh sách bưu cục cho Frontend còn
-ở các task sau; chưa xuất bản các endpoint này trong OpenAPI. Quyền xác nhận CASH
-đã được chuẩn bị trong security nhưng controller nghiệp vụ chưa được triển khai.
+ở các task sau; chưa xuất bản các endpoint này trong OpenAPI.
+
+## Xác nhận CASH và lịch sử thanh toán
+
+API CASH dành cho service đã xác thực có quyền CASH_PAYMENT_CONFIRM; Customer JWT
+không thay thế API key. Body ví dụ: `{"receiptReference":"R-123","amount":25000}`.
+Số tiền là VND nguyên, không âm, tối đa 9999999999999 và phải bằng phí backend.
+Giá trị `25000.00` tương đương `25000`; phần lẻ khác 0 bị từ chối.
+
+Biên nhận phân biệt hoa/thường, dài 1–60 ký tự ASCII, bắt đầu bằng chữ/số; phần
+còn lại cho phép chữ/số và `._/-`. Namespace lấy từ service principal, không từ
+body: lưu trong transaction_ref có sẵn theo `CASH:<serviceName>:<receiptReference>`.
+Toàn chuỗi tối đa 100 ký tự, không thêm bảng hoặc cột. Đây là giới hạn API do
+Customer sở hữu, cần nhóm xác nhận mapping biên nhận trước tích hợp thật.
+
+Khóa vận đơn và unique reference bảo vệ thu trùng. Gửi lại cùng service/receipt,
+vận đơn và số tiền trả paymentId/paidAt gốc. Biên nhận đã thuộc vận đơn khác trả
+409 CASH_RECEIPT_CONFLICT; biên nhận khác khi đã PAID trả CASH_ALREADY_CONFIRMED.
+Sai phương thức/số tiền trả CASH_METHOD_MISMATCH/CASH_AMOUNT_MISMATCH (409).
+PENDING/UNKNOWN còn tồn tại yêu cầu đối soát trước khi ghi giao dịch mới.
+HTTP 400 INVALID_CASH_CONFIRMATION cho dữ liệu sai miền hoặc reference vượt 100.
+
+Phản hồi gồm paymentId, shipmentId, amount, paymentStatus, receiptReference,
+requiresCoordination và paidAt (giờ server). Thu tiền thực tế được báo sau hủy
+vẫn ghi PAID; requiresCoordination=true khi đang REQUESTED/UNKNOWN/CONFIRMED hoặc
+đã có cancelledAt. CASH không đổi sync state, không gửi lệnh hoàn VNPay. Chỉ báo
+nhu cầu phối hợp, không bổ sung quy trình thu/hoàn tiền mặt thuộc service khác.
+
+GET payments chỉ lấy giao dịch qua shipment.customer_id của principal trước khi
+phân trang/count. Filter tùy chọn: shipmentId, paymentMethod, paymentStatus. page
+mặc định 0 (0–1000000), size mặc định 20 (1–100); sort cố định createdAt DESC rồi
+paymentId DESC, không nhận sort tùy chỉnh. Envelope: items/page/size/totalElements/
+totalPages. Không nhận userId để thay đổi quyền sở hữu.
+
+Mỗi item và detail gồm paymentId, shipmentId, trackingCode, amount (VND),
+paymentMethod, paymentStatus, transactionRef, createdAt, updatedAt, paidAt, expiresAt.
+Các lần thử FAILED/UNKNOWN/PENDING vẫn được giữ trong lịch sử. Không lộ thông tin
+người gửi/nhận, merchant, metadata provider hoặc lịch scheduler. Detail thiếu,
+thuộc khách khác hoặc đơn guest cùng trả 404 PAYMENT_NOT_FOUND.
+GET không cập nhật trạng thái; sau Return frontend phải đọc kết quả đã lưu qua
+API này. Shipping lỗi không đổi PAID; trạng thái xử lý vận đơn hiển thị riêng.
 
 ## Quy ước HTTP và bảo mật
 
@@ -240,7 +282,7 @@ lỗi filter không bắt buộc có. FEE_CHANGED bổ sung currentFee là số 
 
 Route ngoài allowlist có thể bị security từ chối trước MVC. Không trả stack trace,
 SQL, token, cookie, credential hoặc nguyên response dependency. Không đổi giao dịch
-đã PAID thành FAILED vì Shipping lỗi; các API lịch sử và hoàn tiền sẽ bổ sung tại task tương ứng.
+đã PAID thành FAILED vì Shipping lỗi; API hoàn tiền sẽ bổ sung tại Task 24.
 
 ## OpenAPI và Swagger
 
@@ -249,6 +291,6 @@ SQL, token, cookie, credential hoặc nguyên response dependency. Không đổi
 - Nhóm và security scheme mô tả Bearer, API key, cookie/CSRF; không có giá trị key/token thật.
 - OPENAPI_ENABLED=false tắt công bố spec/UI khi cần cấu hình triển khai.
 
-Kiểm thử ErrorResponseIT gọi spec thật, xác minh 14 path hiện có, nhóm, security,
+Kiểm thử ErrorResponseIT gọi spec thật, xác minh 17 path hiện có, nhóm, security,
 response 201, schema items/fieldErrors và không lộ principal/credential. Toàn bộ test,
 mock và fixture ở test/, không thêm endpoint kiểm thử vào ứng dụng.

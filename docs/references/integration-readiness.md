@@ -1,14 +1,14 @@
 # Điều kiện sẵn sàng tích hợp Customer
 
-Cập nhật 29/11/2026 sau Task 21. Chỉ Customer; không xác lập API Contract cho Go.
+Cập nhật 29/11/2026 sau Task 22. Chỉ Customer; không xác lập API Contract cho Go.
 
 | Dependency | Bằng chứng hiện có | Còn thiếu trước tích hợp thật |
 |---|---|---|
-| MySQL/Java cục bộ | Checkpoint Task 21: V3, IPN/query/payment attempt, build và 276 tests đạt; không Docker | Payment/refund API và nghiệp vụ còn lại thuộc Tasks 22–24; database test tách development |
+| MySQL/Java cục bộ | V3, IPN/query/payment attempt, CASH và lịch sử theo ownership; không Docker | Hủy/refund thuộc Tasks 23–24; database test tách development |
 | Shipping | Interface, HTTP adapter theo protocol development; mock chỉ trong test/ | Contract tiếp nhận, xác thực, idempotency, tra cứu theo ref, hủy/đối soát, status và PII allowlist được nhóm xác nhận |
 | Pricing | Tích hợp abstraction và test protocol development | Contract địa chỉ, đơn vị, xác minh lại phí, semantics lỗi |
 | Warehouse | Abstraction/list/validation development | Contract và kiểu ID thật; hiện INT tạm theo chủ dự án, chưa được nhóm xác nhận |
-| Internal Customer/CASH | Service principal và quyền riêng | Nhóm thống nhất nguồn actor ID, key, biên nhận và xác nhận tiền; CUSTOMER JWT không thay service key |
+| Internal Customer/CASH | API xác nhận, service principal/quyền riêng, khóa shipment và biên nhận scoped service; xem customer-api.md | Nhóm thống nhất nguồn actor ID, key, mapping biên nhận và báo thu tiền thật; CUSTOMER JWT không thay service key |
 | VNPay protocol | Đã đọc 3 trang chính thức HTTP 200, [ghi chú giao thức](vnpay-sandbox.md) | Signing URL, IPN và querydr đã có fixture/adapter; refund và Sandbox thực tế còn thiếu |
 | VNPay merchant | .env chưa có TmnCode/HashSecret/IPN URL | Merchant Sandbox và quyền payment/query/refund; không đưa credential vào Git/log |
 | VNPay IPN | Tài liệu yêu cầu server-to-server HTTPS | URL công khai có SSL, đăng ký với VNPay, chứng minh callback tới backend; localhost không đủ |

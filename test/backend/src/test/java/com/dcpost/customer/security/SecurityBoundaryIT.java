@@ -85,7 +85,7 @@ class SecurityBoundaryIT {
                 .andExpect(status().isBadRequest());
         mvc.perform(post("/api/v1/internal/shipments/123/cash-confirmations")
                         .header("X-API-Key", "isolated-cashier-test-key"))
-                .andExpect(status().isOk());
+                .andExpect(status().isBadRequest());
     }
 
     /** Refresh dùng cookie nhưng thiếu CSRF bị từ chối. */
@@ -202,6 +202,5 @@ class SecurityBoundaryIT {
     @Profile("security-boundary")
     static class ProbeController {
         @GetMapping("/api/v1/customer/security-probe") String customer() { return "ok"; }
-        @PostMapping("/api/v1/internal/shipments/{id}/cash-confirmations") String cash() { return "ok"; }
     }
 }

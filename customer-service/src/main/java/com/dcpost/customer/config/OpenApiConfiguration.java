@@ -100,6 +100,12 @@ public class OpenApiConfiguration {
                 }
                 if (path.equals("/api/v1/customer/shipments/{id}"))
                     addProblem(operation, "404", "Shipment does not exist or is owned by another customer");
+                if (path.equals("/api/v1/customer/payments/{id}"))
+                    addProblem(operation, "404", "Payment does not exist or its shipment is owned by another customer");
+                if (path.endsWith("/cash-confirmations")) {
+                    addProblem(operation, "404", "Shipment does not exist");
+                    addProblem(operation, "409", "CASH method/amount mismatch, receipt conflict, already collected or requires reconciliation");
+                }
                 if (path.equals("/api/v1/customer/shipments/{id}/payments/vnpay")) {
                     addProblem(operation, "404", "Shipment does not exist or is owned by another customer");
                     addProblem(operation, "409", "Payment is not allowed, already paid, requires reconciliation or has an unsupported amount");

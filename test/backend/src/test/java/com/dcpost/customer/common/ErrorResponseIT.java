@@ -190,14 +190,21 @@ class ErrorResponseIT {
         var response = result.getResponse();
         var spec = json.readTree(response.getContentAsByteArray());
         var paths = spec.path("paths");
-        assertThat(paths.size()).isEqualTo(14);
+        assertThat(paths.size()).isEqualTo(17);
         paths.fieldNames().forEachRemaining(path -> assertThat(path).startsWith("/api/v1/")
-                .doesNotContain("pricing", "warehouse", "cash-confirmations", "probe"));
+                .doesNotContain("pricing", "warehouse", "probe"));
         var payment = paths.path("/api/v1/customer/shipments/{id}/payments/vnpay").path("post");
         assertThat(payment.path("security").get(0).has("CustomerBearer")).isTrue();
         assertThat(payment.path("responses").has("200")).isTrue();
         for (String code : List.of("404", "409", "503"))
             assertThat(payment.path("responses").path(code).path("content").has("application/problem+json")).isTrue();
+        var cash=paths.path("/api/v1/internal/shipments/{id}/cash-confirmations").path("post");
+        assertThat(cash.path("security").get(0).has("InternalApiKey")).isTrue();
+        for(String code:List.of("400","401","403","404","409"))
+            assertThat(cash.path("responses").path(code).path("content").has("application/problem+json")).as(code).isTrue();
+        var history=paths.path("/api/v1/customer/payments").path("get");
+        assertThat(history.path("security").get(0).has("CustomerBearer")).isTrue();
+        assertThat(paths.path("/api/v1/customer/payments/{id}").path("get").path("responses").has("404")).isTrue();
         var ipn=paths.path("/api/v1/payments/vnpay/ipn").path("get");
         assertThat(ipn.path("security").isEmpty()).isTrue();
         assertThat(ipn.path("responses").path("200").path("content").has("application/json")).isTrue();
