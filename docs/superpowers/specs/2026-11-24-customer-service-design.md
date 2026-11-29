@@ -57,6 +57,18 @@ Không thêm trường trùng dữ liệu chỉ để phục vụ hiển thị. 
 
 Thông tin bắt buộc của VNPay phải được đối chiếu tài liệu chính thức trước khi chốt migration payment/refund. Nếu retry cần request ID mới, phải giữ định danh cũ để đối soát; đề xuất lưu lịch sử metadata nhỏ trong một trường JSON trên `refunds`, chỉ gồm định danh, thời gian và kết quả cần thiết. Không tạo bộ máy audit chung. Đây là chi tiết đề xuất cần rà soát cùng tài liệu VNPay, không mặc định retry cần ID mới.
 
+Cập nhật Task 18 ngày 29/11/2026: đã đối chiếu tài liệu PAY/querydr/refund 2.1.0,
+chưa chạy Sandbox. [Ghi chú VNPay](../../references/vnpay-sandbox.md) mục 7 chốt
+trường cho Task 19: payments bổ sung merchant_code, provider_created_date (nguyên
+CreateDate GMT+7 của pay, không phải PayDate), provider_transaction_status,
+expires_at và next_check_at; refunds bổ sung provider_transaction_status,
+next_check_at và request_metadata JSON nhỏ để giữ request ID/thời gian gửi/kết
+quả cần đối soát. Dùng lại transaction_ref và provider_transaction_id hiện có;
+ID provider lưu chuỗi. Không thêm bảng, currency hằng VND, billing hay payload
+nguyên gốc. RequestId tối đa 32 ký tự alphanumeric, không trùng trong ngày;
+không có bảo đảm idempotency để tự resend khi timeout. Chi tiết nullable cho
+CASH và dữ liệu metadata theo tài liệu tham chiếu.
+
 Constraint và index:
 
 - `tracking_code`, `transaction_ref`, `refunds.payment_id` và `refunds.request_id` có unique constraint như đặc tả.
@@ -126,6 +138,17 @@ Worker hoàn tiền giành quyền bằng cập nhật nguyên tử từ PENDING
 `PENDING` là chờ gửi; `PROCESSING` là đã bắt đầu hoặc đang cần đối soát; `SUCCESS` chỉ khi có kết quả cuối cùng đã xác minh; `FAILED` chỉ khi xác định thất bại. Timeout không tự thành FAILED và không tạo thêm refund nghiệp vụ.
 
 Phải xác minh Sandbox hỗ trợ Refund API và cách kiểm tra kết quả hoàn tiền thực tế. Không giả định API query giao dịch thanh toán cũng xác nhận được hoàn tiền. Khi chưa có phương thức đối soát đủ chắc chắn, giữ PROCESSING và hiển thị đang xử lý; không tự gửi lại hoặc báo thành công.
+
+Task 18: chọn 2.1.0/HMAC-SHA512; pay/callback ký canonical form URL còn query/refund
+ký danh sách trường cố định nối bằng pipe, theo [nguồn và mapping](../../references/vnpay-sandbox.md).
+IPN chỉ xác nhận PAID khi ResponseCode=00 và TransactionStatus=00; query còn phải
+đúng TransactionType=01. Query ResponseCode=00 chỉ chứng minh query thành công.
+Callback PAY không có CurrCode trong danh sách chính thức; đối chiếu attempt VND
+local. Return không ghi PAID. Ack JSON RspCode/Message theo provider, sau commit.
+Refund 05/06 hoặc response code 94 giữ PROCESSING. Ngay cả type=02/status=00 cũng
+chưa tự bật SUCCESS trước khi xác minh semantics kết quả cuối cùng/correlation
+trên Sandbox; query payment gốc không chứng minh đã hoàn. Gate này không ngăn
+schema/TDD bằng fixture, nhưng ngăn tuyên bố hoàn tiền thật thành công.
 
 CASH không hoàn qua VNPay; chỉ ghi nhận thông tin và kết quả phối hợp trong phạm vi contract, không xây quy trình thu/hoàn tiền mặt của service khác.
 

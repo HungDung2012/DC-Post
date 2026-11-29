@@ -108,6 +108,11 @@ dùng backoff từ 30 giây, tối đa 5 lần submit. Adapter hiện tại chư
 NOT_FOUND khi chưa xác minh contract. Xem [cấu hình và điều kiện retry](docs/references/shipment-synchronization.md).
 VNPAY chỉ được bật sau khi nối payment đã xác minh PAID tại Task 21.
 
+Task 18 đã đối chiếu [giao thức VNPay](docs/references/vnpay-sandbox.md) và ghi
+[điều kiện tích hợp](docs/references/integration-readiness.md). Smoke Sandbox
+payment/query/IPN/refund chưa chạy do thiếu merchant và IPN; chưa xác minh cách
+xác nhận refund cuối cùng. Không tự báo SUCCESS hoặc gửi lại refund chưa rõ.
+
 ## Kiểm thử
 
 Xem [test/README.md](test/README.md). Test chỉ nằm trong `test/`, không nằm trong

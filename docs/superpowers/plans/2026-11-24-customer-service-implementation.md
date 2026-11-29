@@ -14,7 +14,7 @@
 
 **Cập nhật bắt buộc ngày 24/11/2026:** Chủ dự án yêu cầu bỏ Docker khi code/test vì máy thiếu bộ nhớ. Không tự chạy Docker, build image hoặc khởi động container. Backend chạy trực tiếp bằng Java/Maven; Frontend bằng Vite; dùng MySQL đã cài trên máy. `mvn test` chỉ chạy test nghiệp vụ/HTTP không cần database; profile `integration` chạy riêng khi MySQL test cục bộ đã cấu hình. Maven và JVM test giới hạn heap 256 MB, 2 CPU; thực hiện tuần tự. Các bằng chứng Docker ở checkpoint trước chỉ là lịch sử, không phải hướng dẫn tiếp tục.
 
-Ngày lập: 24/11/2026. Design và implementation plan đã được chủ dự án duyệt; đang triển khai. Tasks 01–17 đã được triển khai và review; Tasks 18–34 chưa triển khai. Checkpoint Task 17 ngày 29/11/2026 đã xác minh 205 test (95 test nghiệp vụ/HTTP và 110 test MySQL cục bộ), không Docker. Bằng chứng tại `docs/verification/2026-11-29-customer-api-checkpoint.md`; các checkpoint trước giữ làm lịch sử. Các snippet dưới đây là hướng dẫn, không thay thế source và báo cáo kiểm thử thực tế.
+Ngày lập: 24/11/2026. Design và implementation plan đã được chủ dự án duyệt; đang triển khai. Tasks 01–17 đã được triển khai và review. Task 18 đã đối chiếu protocol/tài liệu và review, còn gate Sandbox merchant/IPN/refund cuối cùng chưa xác minh; được tiếp tục schema/fixture theo plan. Tasks 19–34 chưa triển khai. Checkpoint Task 17 ngày 29/11/2026 đã xác minh 205 test (95 test nghiệp vụ/HTTP và 110 test MySQL cục bộ), không Docker. Bằng chứng tại `docs/verification/2026-11-29-customer-api-checkpoint.md`; Task 18 tại `docs/verification/2026-11-29-vnpay-readiness-checkpoint.md`. Các checkpoint trước giữ làm lịch sử. Các snippet dưới đây là hướng dẫn, không thay thế source và báo cáo kiểm thử thực tế.
 
 Nguồn: `PROJECT_SPEC.md` và `docs/superpowers/specs/2026-11-24-customer-service-design.md`. Không thay đổi nghiệp vụ đã thống nhất. Không thêm bảng, role, service hoặc framework kiểm thử Frontend.
 
@@ -393,13 +393,19 @@ Springdoc hiện tại. Xem docs/customer-api.md và checkpoint Task 17.
 
 ## Task 18: Xác minh VNPay trước migration tài chính
 
+Trạng thái 29/11/2026: đã đối chiếu tài liệu chính thức và chốt dữ liệu phục vụ
+Task 19; kiểm tra Sandbox thực tế còn thiếu merchant/IPN. Xem
+`docs/references/vnpay-sandbox.md`, `docs/references/integration-readiness.md` và
+`docs/verification/2026-11-29-vnpay-readiness-checkpoint.md`. Không coi gate
+Sandbox chưa chạy là đã pass; schema và fixture test được phép tiếp tục theo plan.
+
 **Files:** Create `docs/references/vnpay-sandbox.md`, `docs/references/integration-readiness.md`; Modify design mục thông tin provider sau khi đối chiếu nguồn.
 
-- [ ] Đọc tài liệu chính thức `https://sandbox.vnpayment.vn/apis/docs/`; ghi phiên bản API, canonicalization/signature, VND scaling, timezone, callback acknowledgement, query và refund response semantics.
+- [x] Đọc tài liệu chính thức `https://sandbox.vnpayment.vn/apis/docs/`; ghi phiên bản API, canonicalization/signature, VND scaling, timezone, callback acknowledgement, query và refund response semantics. URL thư mục trả 403, ba trang trực tiếp trả 200.
 - [ ] Kiểm tra merchant Sandbox có quyền payment/query/refund, IPN URL được VNPay truy cập và cách xác minh hoàn tiền cuối cùng. Không đưa credential vào tài liệu/log.
-- [ ] Chốt trường lưu từ giao dịch gốc phục vụ query/refund và quy tắc request ID. Nếu query không đủ xác nhận refund thì ghi rõ giới hạn và giữ PROCESSING khi chưa rõ.
-- [ ] Chưa có merchant vẫn tiếp tục unit/adapter test bằng test fixture; đánh dấu smoke Sandbox chưa chạy, không thay bằng giả success.
-- [ ] Nghiệm thu: có nguồn và mapping xác minh, không suy đoán tài liệu provider. Commit `docs: verify vnpay payment and refund requirements`.
+- [x] Chốt trường lưu từ giao dịch gốc phục vụ query/refund và quy tắc request ID. Nếu query không đủ xác nhận refund thì ghi rõ giới hạn và giữ PROCESSING khi chưa rõ.
+- [x] Chưa có merchant vẫn tiếp tục unit/adapter test bằng test fixture; đánh dấu smoke Sandbox chưa chạy, không thay bằng giả success. Test implementation thuộc Tasks 20–24, Task 18 không chạy giao dịch thật.
+- [x] Nghiệm thu tài liệu: có nguồn và mapping đã đối chiếu, ghi rõ khác biệt ví dụ và giới hạn chưa xác minh; review không có Critical/Important. Không coi đây là nghiệm thu Sandbox. Commit `docs: verify vnpay payment and refund requirements`.
 
 ## Task 19: Schema payment/refund và cạnh tranh attempt
 
