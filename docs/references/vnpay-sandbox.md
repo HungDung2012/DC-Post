@@ -226,3 +226,21 @@ PaymentService khóa shipment, dùng phí backend, expiry 15 phút, giữ metada
 khi replay. Merchant đổi chặn ký attempt cũ; VND nguyên, wire tối đa 12 chữ số
 sau nhân 100. Không tự cho thanh toán lại khi PENDING hết hạn/UNKNOWN.
 Không migration. Smoke Sandbox thật vẫn CHƯA CHẠY; merchant/IPN/refund còn là gate.
+
+## Implementation Task 21
+
+IPN và querydr đã triển khai theo mapping ở trên. IPN trả acknowledgement sau
+transaction commit; query dùng adapter riêng với checksum PIPE, fixture Python
+độc lập. Response JSON strict (duplicate/trailing/type), tối đa 64 KiB, timeout
+hữu hạn. Không trust response trước HMAC/correlation. Query không dùng signer URL.
+
+PENDING/UNKNOWN đến hạn được claim bằng khóa shipment → payment, lưu lease vào
+next_check_at rồi commit. HTTP ngoài transaction; sau đó apply chỉ khi lease còn
+khớp. Query lỗi/91/94/type refund giữ UNKNOWN và lên lịch 5 phút; không EXPIRED
+bằng expiry local. PAID và mở sync nguyên tử; claim sync kiểm tra local PAID nữa.
+PAID sau hủy giữ thực tế để nối ensureRefund tại Task 24, không gửi đơn.
+Return chỉ redirect fixed path tại origin cấu hình allowlist, không ghi tài chính.
+
+Toàn suite 276 tests Java/MySQL đạt. Bằng chứng trong
+[checkpoint Task 21](../verification/2026-11-29-vnpay-callback-checkpoint.md).
+Đây là kiểm chứng local/fixture; Sandbox payment/query/IPN/refund thật CHƯA CHẠY.

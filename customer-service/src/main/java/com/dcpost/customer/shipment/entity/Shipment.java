@@ -136,6 +136,14 @@ public class Shipment {
         this.cancellationStatus = CancellationStatus.NONE;
     }
 
+    public void enablePaidSync(Instant now) {
+        if (paymentMethod == PaymentMethod.VNPAY && syncStatus == SyncStatus.WAITING_PAYMENT
+                && cancellationStatus == CancellationStatus.NONE && cancelledAt == null) {
+            syncStatus = SyncStatus.PENDING;
+            syncNextAttemptAt = now;
+        }
+    }
+
     public void addItem(String name, String category, int quantity, BigDecimal declaredValue, String note) {
         items.add(new ShipmentItem(this, name, category, quantity, declaredValue, note));
     }

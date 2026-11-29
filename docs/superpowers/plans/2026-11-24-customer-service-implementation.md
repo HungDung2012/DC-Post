@@ -14,7 +14,7 @@
 
 **Cập nhật bắt buộc ngày 24/11/2026:** Chủ dự án yêu cầu bỏ Docker khi code/test vì máy thiếu bộ nhớ. Không tự chạy Docker, build image hoặc khởi động container. Backend chạy trực tiếp bằng Java/Maven; Frontend bằng Vite; dùng MySQL đã cài trên máy. `mvn test` chỉ chạy test nghiệp vụ/HTTP không cần database; profile `integration` chạy riêng khi MySQL test cục bộ đã cấu hình. Maven và JVM test giới hạn heap 256 MB, 2 CPU; thực hiện tuần tự. Các bằng chứng Docker ở checkpoint trước chỉ là lịch sử, không phải hướng dẫn tiếp tục.
 
-Ngày lập: 24/11/2026. Design và implementation plan đã được chủ dự án duyệt; đang triển khai. Tasks 01–17 và 19 đã được triển khai và review. Task 18 đã đối chiếu protocol/tài liệu và review, còn gate Sandbox merchant/IPN/refund cuối cùng chưa xác minh; được tiếp tục schema/fixture theo plan. Task 20 đã triển khai và review, toàn suite 246 tests đạt (107 JVM/HTTP + 139 MySQL), bằng chứng tại `docs/verification/2026-11-29-vnpay-payment-attempt-checkpoint.md`. Tasks 21–34 chưa triển khai. Checkpoint Task 19 ngày 29/11/2026 đã xác minh 224 test (95 test nghiệp vụ/HTTP và 129 test MySQL cục bộ), không Docker. Bằng chứng tại `docs/verification/2026-11-29-financial-schema-checkpoint.md`; Task 18 tại `docs/verification/2026-11-29-vnpay-readiness-checkpoint.md`. Các checkpoint trước giữ làm lịch sử. Các snippet dưới đây là hướng dẫn, không thay thế source và báo cáo kiểm thử thực tế.
+Ngày lập: 24/11/2026. Design và implementation plan đã được chủ dự án duyệt; đang triển khai. Tasks 01–17 và 19 đã được triển khai và review. Task 18 đã đối chiếu protocol/tài liệu và review, còn gate Sandbox merchant/IPN/refund cuối cùng chưa xác minh; được tiếp tục schema/fixture theo plan. Task 20 đã triển khai và review, toàn suite 246 tests đạt (107 JVM/HTTP + 139 MySQL), bằng chứng tại `docs/verification/2026-11-29-vnpay-payment-attempt-checkpoint.md`. Task 21 đã triển khai và review, 276 tests đạt (117 JVM/HTTP + 159 MySQL), xem `docs/verification/2026-11-29-vnpay-callback-checkpoint.md`. Tasks 22–34 chưa triển khai. Checkpoint Task 19 ngày 29/11/2026 đã xác minh 224 test (95 test nghiệp vụ/HTTP và 129 test MySQL cục bộ), không Docker. Bằng chứng tại `docs/verification/2026-11-29-financial-schema-checkpoint.md`; Task 18 tại `docs/verification/2026-11-29-vnpay-readiness-checkpoint.md`. Các checkpoint trước giữ làm lịch sử. Các snippet dưới đây là hướng dẫn, không thay thế source và báo cáo kiểm thử thực tế.
 
 Nguồn: `PROJECT_SPEC.md` và `docs/superpowers/specs/2026-11-24-customer-service-design.md`. Không thay đổi nghiệp vụ đã thống nhất. Không thêm bảng, role, service hoặc framework kiểm thử Frontend.
 
@@ -441,12 +441,19 @@ secret công khai để tái hiện chữ ký thật. Không migration hoặc m�
 
 **Files:** Create `customer-service/src/main/java/com/dcpost/customer/payment/service/PaymentNotificationService.java`, `customer-service/src/main/java/com/dcpost/customer/payment/service/PaymentReconciliationScheduler.java`, `customer-service/src/main/java/com/dcpost/customer/payment/controller/VnPayCallbackController.java`, `test/backend/src/test/java/com/dcpost/customer/payment/PaymentNotificationIT.java`, `test/backend/src/test/java/com/dcpost/customer/payment/PaymentReconciliationTest.java`.
 
-- [ ] RED cho chữ ký sai, ref/merchant/amount sai, duplicate callback, success rồi failure cũ, UNKNOWN query lại, Return URL giả success không ghi PAID.
-- [ ] IPN xác minh bằng signer rồi khóa shipment/payment theo thứ tự nhất quán, cập nhật PAID và WAITING_PAYMENT → PENDING nguyên tử; nếu cancellation CONFIRMED thì không gửi và chuyển xử lý refund Task 24.
-- [ ] Nối payment PAID đã xác minh vào ShipmentRepository candidate/claim và ShipmentSyncStateService (Task 15 hiện chặn toàn bộ VNPAY). Kiểm tra tài chính trong cùng khóa/transaction shipment; test VNPAY PAID gửi một lần, chưa PAID dù PENDING không gửi, PAID sau hủy không gửi. Không chỉ mở điều kiện sync_status rồi bỏ qua payment.
-- [ ] Response IPN đúng acknowledgement provider Task 18, phân biệt không hợp lệ và đã xử lý. Return handler chỉ redirect tới `/dashboard/payments/result` theo allowlist.
-- [ ] Scheduler query attempt chưa rõ, xác minh response rồi gọi cùng nghiệp vụ cập nhật như IPN; không mark EXPIRED từ đồng hồ local khi vẫn có khả năng đã thu.
-- [ ] Install/test hai class; two concurrent callbacks không tạo side effect trùng. Commit `feat: verify vnpay callbacks and reconcile payment results`.
+- [x] RED cho chữ ký sai, ref/merchant/amount sai, duplicate callback, success rồi failure cũ, UNKNOWN query lại, Return URL giả success không ghi PAID.
+- [x] IPN xác minh bằng signer rồi khóa shipment/payment theo thứ tự nhất quán, cập nhật PAID và WAITING_PAYMENT → PENDING nguyên tử; nếu cancellation CONFIRMED thì không gửi và chuyển xử lý refund Task 24.
+- [x] Nối payment PAID đã xác minh vào ShipmentRepository candidate/claim và ShipmentSyncStateService (Task 15 hiện chặn toàn bộ VNPAY). Kiểm tra tài chính trong cùng khóa/transaction shipment; test VNPAY PAID gửi một lần, chưa PAID dù PENDING không gửi, PAID sau hủy không gửi. Không chỉ mở điều kiện sync_status rồi bỏ qua payment.
+- [x] Response IPN đúng acknowledgement provider Task 18, phân biệt không hợp lệ và đã xử lý. Return handler chỉ redirect tới `/dashboard/payments/result` theo allowlist.
+- [x] Scheduler query attempt chưa rõ, xác minh response rồi gọi cùng nghiệp vụ cập nhật như IPN; không mark EXPIRED từ đồng hồ local khi vẫn có khả năng đã thu.
+- [x] Install/test hai class; two concurrent callbacks không tạo side effect trùng. Commit `feat: verify vnpay callbacks and reconcile payment results`.
+
+Ghi chú Task 21: tách VnPayQueryClient/HttpAdapter và PaymentReconciliationStateService/
+Service để claim commit trước HTTP, apply kết quả bằng cùng PaymentNotificationService.
+Lease dùng next_check_at hiện có, không migration. PAID sau hủy không gửi; việc
+ensureRefund/worker sẽ nối tại Task 24, hiện chưa tạo refund tự động. Return chỉ
+điều hướng fixed frontend origin/path, UI kết quả và API đọc payment thuộc Task 22/30.
+Merchant/IPN/refund Sandbox thực tế của Task 18 vẫn chưa xác minh.
 
 ## Task 22: Xác nhận CASH và lịch sử giao dịch
 

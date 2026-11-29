@@ -46,8 +46,8 @@ public class ShipmentSyncStateService {
 
     public Optional<ShipmentSyncClaim> tryClaim(long shipmentId, Instant now) {
         var timestamp = now.truncatedTo(ChronoUnit.MICROS);
-        if (shipments.blockExhaustedCashSync(shipmentId, timestamp, policy.maxAttempts()) == 1) return Optional.empty();
-        if (shipments.claimCashSync(shipmentId, timestamp, policy.maxAttempts()) != 1) return Optional.empty();
+        if (shipments.blockExhaustedSync(shipmentId, timestamp, policy.maxAttempts()) == 1) return Optional.empty();
+        if (shipments.claimSync(shipmentId, timestamp, policy.maxAttempts()) != 1) return Optional.empty();
         var shipment = shipments.findById(shipmentId).orElseThrow();
         var submission = new ShipmentSubmission(shipment.getTrackingCode(),
                 new ShipmentSubmission.Contact(shipment.getSenderName(), shipment.getSenderPhone(), shipment.getSenderAddress()),
@@ -126,8 +126,8 @@ public class ShipmentSyncStateService {
                 "EXTERNAL_" + kind.name(), blocked ? null : now.plus(policy.reconciliationDelay()));
     }
 
-    private static boolean retryEligible(com.dcpost.customer.shipment.entity.Shipment shipment) {
-        return shipment.getPaymentMethod() == PaymentMethod.CASH && shipment.getCancellationStatus() == CancellationStatus.NONE
+    private boolean retryEligible(com.dcpost.customer.shipment.entity.Shipment shipment) {
+        return (shipment.getPaymentMethod() == PaymentMethod.CASH || shipments.hasPaidVnPay(shipment.getId())) && shipment.getCancellationStatus() == CancellationStatus.NONE
                 && shipment.getCancelledAt() == null;
     }
 }

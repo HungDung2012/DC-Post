@@ -50,6 +50,7 @@ public class OpenApiConfiguration {
     @Bean GroupedOpenApi customerApi() { return group("customer"); }
     @Bean GroupedOpenApi internalApi() { return group("internal"); }
     @Bean GroupedOpenApi publicApi() { return group("public"); }
+    @Bean GroupedOpenApi paymentsApi() { return group("payments"); }
 
     private static GroupedOpenApi group(String name) {
         return GroupedOpenApi.builder().group(name).pathsToMatch("/api/v1/" + name + "/**").build();
@@ -77,6 +78,7 @@ public class OpenApiConfiguration {
                     if (path.endsWith("/refresh")) security.addList("RefreshCookie");
                 }
                 operation.setSecurity(security.isEmpty() ? new ArrayList<>() : List.of(security));
+                if (group.equals("payments")) return; // Provider acknowledgements and redirects have their own response contract.
                 addProblem(operation, "500", "Unexpected server error; no internal details are exposed");
                 if (!group.equals("public")) {
                     addProblem(operation, "400", "Invalid input or request format; validation includes fieldErrors");

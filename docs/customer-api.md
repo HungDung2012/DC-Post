@@ -1,6 +1,6 @@
 # Customer API v1
 
-Cập nhật Task 17, 29/11/2026. Base URL development: `http://localhost:18080`.
+Cập nhật Task 21, 29/11/2026. Base URL development: `http://localhost:18080`.
 Tài liệu này mô tả API đã triển khai do Customer Backend sở hữu. Không định nghĩa
 API Contract cho backend Go, Pricing, Warehouse hoặc nghiệp vụ vận chuyển.
 
@@ -21,9 +21,11 @@ API Contract cho backend Go, Pricing, Warehouse hoặc nghiệp vụ vận chuy�
 | customer | GET | `/api/v1/customer/shipments` | 200, trang vận đơn | Bearer |
 | customer | GET | `/api/v1/customer/shipments/{id}` | 200, snapshot + tracking | Bearer |
 | customer | POST | `/api/v1/customer/shipments/{id}/payments/vnpay` | 200, VnPayPaymentResponse | Bearer |
+| payments | GET | `/api/v1/payments/vnpay/ipn` | 200, RspCode/Message | Chữ ký VNPay |
+| payments | GET | `/api/v1/payments/vnpay/return` | 302, trang kết quả cố định | Điều hướng |
 | internal | POST | `/api/v1/internal/shipments` | 201, ShipmentCreated | X-API-Key + Idempotency-Key |
 
-Hiện có 12 path, 14 operation. Không có API sửa/xóa vận đơn. API callback/query/refund,
+Hiện có 14 path, 16 operation. Không có API sửa/xóa vận đơn. API lịch sử thanh toán/refund,
 hủy, tra cứu công khai, dashboard, báo phí và danh sách bưu cục cho Frontend còn
 ở các task sau; chưa xuất bản các endpoint này trong OpenAPI. Quyền xác nhận CASH
 đã được chuẩn bị trong security nhưng controller nghiệp vụ chưa được triển khai.
@@ -89,7 +91,7 @@ FEE_CHANGED và currentFee; client cần cho người dùng xác nhận lại tr
 ShipmentCreated gồm shipmentId, trackingCode, shippingFee, paymentMethod, syncStatus.
 CASH bắt đầu PENDING; VNPAY bắt đầu WAITING_PAYMENT. Tạo đơn thành công chưa có nghĩa
 Shipping đã nhận hoặc thanh toán đã thành công. Scheduler và đối soát hoạt động
-riêng; hiện VNPAY còn bị chặn gửi đến Task 21 nối kết quả PAID đã xác minh.
+riêng; VNPAY chỉ được claim gửi khi có payment VNPAY PAID đã xác minh và đơn chưa hủy.
 
 POST internal nhận `{createdBy, customerId, shipment}`. createdBy INT dương, customerId
 phải bỏ qua hoặc null khi chưa có cơ chế xác minh liên kết; shipment chỉ DROP_OFF.
@@ -154,8 +156,45 @@ VNPAY_AMOUNT_UNSUPPORTED. HTTP 503 VNPAY_UNAVAILABLE khi thiếu/sai cấu hình
 merchant đã đổi so với attempt cũ. Lỗi cấu hình/số tiền không tạo attempt mới.
 VND phải nguyên không âm, sau nhân 100 tối đa 12 chữ số.
 
-Task 20 giữ payment PENDING và shipment WAITING_PAYMENT. Chưa có IPN/Return/query
-handler, chưa xác nhận PAID hoặc gửi đơn VNPAY. Chưa chạy giao dịch Sandbox thật.
+Task 21 nối IPN và query đã xác minh vào cập nhật PAID và WAITING_PAYMENT → PENDING
+cùng transaction, trừ đơn đã hủy hoặc có yêu cầu hủy đang xử lý. Claim scheduler
+kiểm tra PAID local thêm lần nữa. Shipping lỗi giữ PAID, theo dõi sync riêng.
+Chưa chạy giao dịch Sandbox thật.
+
+## IPN, Return và đối soát (Task 21)
+
+IPN là GET server-to-server, không cần JWT/cookie-CSRF; xác thực chữ ký trước khi
+đọc dữ liệu nghiệp vụ. Đối chiếu merchant snapshot/current config, reference và
+amount. PAID cần cả ResponseCode/TransactionStatus=00, TransactionNo hợp lệ và
+PayDate hợp lệ GMT+7. Không bắt CurrCode vì callback PAY không cung cấp trường này.
+
+Response HTTP 200 application/json `{ "RspCode": "00", "Message": "Confirm Success" }`
+chỉ trả sau commit. Mã 00 ghi nhận; 02 kết quả tương ứng đã xử lý; 01 thiếu giao dịch;
+04 sai tiền; 97 sai chữ ký/tham số vnp_ trùng; 99 sai dữ liệu/lỗi ghi nhận/mâu thuẫn.
+Đây là acknowledgement VNPay, không dùng Problem Details. Failure cũ không ghi đè
+PAID; success thực tế đến sau failure vẫn được ghi nhận. PAID đến sau hủy không gửi
+đơn; việc tạo/xử lý refund sẽ nối tại Task 24, hiện chưa có worker hoàn tiền.
+
+Return bỏ qua tham số kết quả/redirect từ trình duyệt, chỉ HTTP 302 tới cấu hình
+VNPAY_RESULT_URL với path `/dashboard/payments/result`, origin thuộc CORS allowlist,
+HTTPS hoặc HTTP loopback cho development. Không xác nhận PAID từ Return. Trang
+Frontend kết quả/lịch sử và API đọc payment sẽ triển khai ở các task sau.
+
+Scheduler mặc định mỗi 60 giây quét tối đa 10 attempt VNPAY PENDING/UNKNOWN đến hạn.
+Khóa shipment → payment, ghi lease vào next_check_at và commit trước HTTP querydr.
+Lease bằng tổng connect/read timeout cộng 120 giây; restart chỉ query lại khi đến hạn.
+Query dùng CreateDate gốc của pay, checksum PIPE riêng và xác minh response/ref/
+merchant/amount/type trước khi áp dụng qua cùng PaymentNotificationService.
+Type=01/status=00/ResponseCode=00 mới là thanh toán thành công. Status=02 đã xác
+minh là thất bại; status chờ/đảo/nghi ngờ, lỗi 91/94, sai chữ ký/amount hoặc timeout
+vẫn UNKNOWN, hẹn query lại sau 5 phút. Không tự EXPIRED từ đồng hồ local.
+Kết quả chỉ áp dụng nếu lease hiện tại còn khớp; IPN mới hoặc worker mới không bị
+query cũ ghi đè. Query không tạo lần thanh toán hoặc gửi lại refund.
+
+VNPAY_RECONCILIATION_ENABLED=false tắt scheduler độc lập với SHIPMENT_SYNC_ENABLED.
+Batch/interval/initial delay có cấu hình trong .env.example. VNPAY_QUERY_IP là IP
+query do server cấu hình, không lấy từ Frontend. Cần merchant/IPN HTTPS trước smoke
+Sandbox thật; local HTTP fixture không chứng minh tích hợp thực tế thành công.
 
 ## Error contract
 
@@ -201,15 +240,15 @@ lỗi filter không bắt buộc có. FEE_CHANGED bổ sung currentFee là số 
 
 Route ngoài allowlist có thể bị security từ chối trước MVC. Không trả stack trace,
 SQL, token, cookie, credential hoặc nguyên response dependency. Không đổi giao dịch
-đã PAID thành FAILED vì Shipping lỗi; các API callback/query và hoàn tiền sẽ bổ sung tại task tương ứng.
+đã PAID thành FAILED vì Shipping lỗi; các API lịch sử và hoàn tiền sẽ bổ sung tại task tương ứng.
 
 ## OpenAPI và Swagger
 
 - Swagger UI: `/swagger-ui/index.html`.
-- Đặc tả tổng: `/v3/api-docs`; nhóm: `/v3/api-docs/auth`, `/customer`, `/internal`, `/public`.
+- Đặc tả tổng: `/v3/api-docs`; nhóm: `/v3/api-docs/auth`, `/customer`, `/internal`, `/public`, `/payments`.
 - Nhóm và security scheme mô tả Bearer, API key, cookie/CSRF; không có giá trị key/token thật.
 - OPENAPI_ENABLED=false tắt công bố spec/UI khi cần cấu hình triển khai.
 
-Kiểm thử ErrorResponseIT gọi spec thật, xác minh 12 path hiện có, nhóm, security,
+Kiểm thử ErrorResponseIT gọi spec thật, xác minh 14 path hiện có, nhóm, security,
 response 201, schema items/fieldErrors và không lộ principal/credential. Toàn bộ test,
 mock và fixture ở test/, không thêm endpoint kiểm thử vào ứng dụng.

@@ -76,6 +76,20 @@ public class Payment {
         this.status = PaymentStatus.PENDING; this.updatedAt = now;
     }
 
+    public void recordVerifiedResult(PaymentStatus result, String response, String providerStatus,
+            String providerId, Instant paidTime, Instant now) {
+        if (status == PaymentStatus.PAID) return;
+        status = Objects.requireNonNull(result);
+        responseCode = response;
+        providerTransactionStatus = providerStatus;
+        providerTransactionId = providerId;
+        paidAt = result == PaymentStatus.PAID ? Objects.requireNonNull(paidTime) : null;
+        nextCheckAt = result == PaymentStatus.UNKNOWN || result == PaymentStatus.PENDING ? now.plusSeconds(300) : null;
+        updatedAt = now;
+    }
+
+    public void deferCheck(Instant next, Instant now) { nextCheckAt = next; updatedAt = now; }
+
     public Long getId() { return id; }
     public long getShipmentId() { return shipmentId; }
     public BigDecimal getAmount() { return amount; }

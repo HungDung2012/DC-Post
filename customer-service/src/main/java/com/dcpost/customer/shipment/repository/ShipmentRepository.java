@@ -22,31 +22,37 @@ public interface ShipmentRepository extends JpaRepository<Shipment, Long>, JpaSp
     @Query("select shipment from Shipment shipment where shipment.id=:id")
     Optional<Shipment> findLockedById(@Param("id") long id);
 
-    // Until verified local payments exist, VNPAY remains ineligible even if its sync state is changed.
+    // Caller already holds the shipment lock; read current financial state rather than a repeatable-read snapshot.
+    @Query(value = "SELECT COUNT(*) FROM payments WHERE shipment_id=:id AND payment_method='VNPAY' AND payment_status='PAID' FOR UPDATE", nativeQuery = true)
+    long countPaidVnPay(@Param("id") long id);
+
+    default boolean hasPaidVnPay(long id) { return countPaidVnPay(id)>0; }
+
+    // Claim holds the shipment row lock and checks verified local financial state atomically.
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = """
         UPDATE shipments
         SET sync_status='PROCESSING', sync_started_at=:now,
             sync_attempt_count=sync_attempt_count+1, sync_last_error_code=NULL
-        WHERE shipment_id=:id AND sync_status='PENDING' AND payment_method='CASH'
+        WHERE shipment_id=:id AND sync_status='PENDING' AND (payment_method='CASH' OR (payment_method='VNPAY' AND EXISTS (SELECT 1 FROM payments p WHERE p.shipment_id=shipments.shipment_id AND p.payment_method='VNPAY' AND p.payment_status='PAID')))
           AND cancellation_status='NONE' AND cancelled_at IS NULL
           AND sync_attempt_count < :maxAttempts
           AND (sync_next_attempt_at IS NULL OR sync_next_attempt_at <= :now)
         """, nativeQuery = true)
-    int claimCashSync(@Param("id") long id, @Param("now") Instant now, @Param("maxAttempts") int maxAttempts);
+    int claimSync(@Param("id") long id, @Param("now") Instant now, @Param("maxAttempts") int maxAttempts);
 
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query(value = """
         UPDATE shipments SET sync_status='BLOCKED', sync_last_error_code='SYNC_ATTEMPTS_EXHAUSTED', sync_next_attempt_at=NULL
-        WHERE shipment_id=:id AND sync_status='PENDING' AND payment_method='CASH'
+        WHERE shipment_id=:id AND sync_status='PENDING' AND (payment_method='CASH' OR (payment_method='VNPAY' AND EXISTS (SELECT 1 FROM payments p WHERE p.shipment_id=shipments.shipment_id AND p.payment_method='VNPAY' AND p.payment_status='PAID')))
           AND cancellation_status='NONE' AND cancelled_at IS NULL AND sync_attempt_count >= :maxAttempts
           AND (sync_next_attempt_at IS NULL OR sync_next_attempt_at <= :now)
         """, nativeQuery = true)
-    int blockExhaustedCashSync(@Param("id") long id, @Param("now") Instant now, @Param("maxAttempts") int maxAttempts);
+    int blockExhaustedSync(@Param("id") long id, @Param("now") Instant now, @Param("maxAttempts") int maxAttempts);
 
     @Query(value = """
         SELECT shipment_id FROM shipments
-        WHERE sync_status='PENDING' AND payment_method='CASH'
+        WHERE sync_status='PENDING' AND (payment_method='CASH' OR (payment_method='VNPAY' AND EXISTS (SELECT 1 FROM payments p WHERE p.shipment_id=shipments.shipment_id AND p.payment_method='VNPAY' AND p.payment_status='PAID')))
           AND cancellation_status='NONE' AND cancelled_at IS NULL
           AND (sync_next_attempt_at IS NULL OR sync_next_attempt_at <= :now)
         ORDER BY sync_next_attempt_at, shipment_id

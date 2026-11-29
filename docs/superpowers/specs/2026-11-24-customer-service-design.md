@@ -1,6 +1,6 @@
 # Customer Service — Design Specification
 
-Ngày: 24/11/2026. Trạng thái: design và implementation plan đã được chủ dự án duyệt; đang triển khai, đã xác minh Tasks 01–17 và schema Task 19. Task 18 đã đối chiếu tài liệu, còn gate Sandbox merchant/IPN/refund cuối cùng chưa xác minh.
+Ngày: 24/11/2026. Trạng thái: design và implementation plan đã được chủ dự án duyệt; đang triển khai, đã xác minh Tasks 01–17 và 19–21. Task 18 đã đối chiếu tài liệu, còn gate Sandbox merchant/IPN/refund cuối cùng chưa xác minh.
 
 Nguồn yêu cầu: `PROJECT_SPEC.md`. Bản tổng hợp và các chi tiết kỹ thuật đã được chủ dự án duyệt để lập kế hoạch; các điều kiện phụ thuộc contract tại mục 13 vẫn phải được xác minh trước tích hợp thật. Tài liệu này không phải API Contract chính thức của service Go. Chỉ bắt đầu triển khai sau khi implementation plan được thống nhất.
 

@@ -190,7 +190,7 @@ class ErrorResponseIT {
         var response = result.getResponse();
         var spec = json.readTree(response.getContentAsByteArray());
         var paths = spec.path("paths");
-        assertThat(paths.size()).isEqualTo(12);
+        assertThat(paths.size()).isEqualTo(14);
         paths.fieldNames().forEachRemaining(path -> assertThat(path).startsWith("/api/v1/")
                 .doesNotContain("pricing", "warehouse", "cash-confirmations", "probe"));
         var payment = paths.path("/api/v1/customer/shipments/{id}/payments/vnpay").path("post");
@@ -198,7 +198,11 @@ class ErrorResponseIT {
         assertThat(payment.path("responses").has("200")).isTrue();
         for (String code : List.of("404", "409", "503"))
             assertThat(payment.path("responses").path(code).path("content").has("application/problem+json")).isTrue();
-        assertThat(paths.has("/api/v1/payments/vnpay/ipn")).isFalse();
+        var ipn=paths.path("/api/v1/payments/vnpay/ipn").path("get");
+        assertThat(ipn.path("security").isEmpty()).isTrue();
+        assertThat(ipn.path("responses").path("200").path("content").has("application/json")).isTrue();
+        assertThat(ipn.path("responses").has("401")).isFalse();
+        assertThat(paths.path("/api/v1/payments/vnpay/return").path("get").path("responses").has("302")).isTrue();
         var list = paths.path("/api/v1/customer/shipments").path("get");
         assertThat(list.path("tags").get(0).asText()).isEqualTo("customer");
         assertThat(list.path("security").get(0).has("CustomerBearer")).isTrue();
@@ -212,8 +216,8 @@ class ErrorResponseIT {
         assertThat(response.getContentAsString()).doesNotContain("error-counter-key", "error-cashier-key", "authVersion");
         var configResponse = mvc.perform(get("/v3/api-docs/swagger-config")).andExpect(status().isOk()).andReturn().getResponse();
         var groups = json.readTree(configResponse.getContentAsByteArray()).path("urls");
-        assertThat(groups.findValuesAsText("name")).containsExactlyInAnyOrder("auth", "customer", "internal", "public");
-        for (String group : List.of("auth", "customer", "internal", "public")) {
+        assertThat(groups.findValuesAsText("name")).containsExactlyInAnyOrder("auth", "customer", "internal", "public", "payments");
+        for (String group : List.of("auth", "customer", "internal", "public", "payments")) {
             var groupResponse = mvc.perform(get("/v3/api-docs/" + group)).andExpect(status().isOk()).andReturn().getResponse();
             var groupSpec = json.readTree(groupResponse.getContentAsByteArray());
             var groupPaths = groupSpec.path("paths");

@@ -38,10 +38,10 @@ Không trỏ test vào database development hoặc production. Không cần data
 thứ hai; hai database và tài khoản được phân quyền riêng có thể dùng chung MySQL cục bộ.
 `test/compose.yml` chỉ được giữ làm tham chiếu lịch sử, không được tự khởi chạy trên máy này.
 
-Hiện có 107 test nghiệp vụ/HTTP (45 identity/auth/profile, 18 adapter, 1 tracking generator,
-18 tạo đơn/biểu diễn lỗi HTTP, 3 query/enrichment, 10 sync/scheduler/config, 12 VNPay signing/URL/service) và 139 integration tests MySQL (27 identity/auth/profile,
+Hiện có 117 test nghiệp vụ/HTTP (45 identity/auth/profile, 18 adapter, 1 tracking generator,
+18 tạo đơn/biểu diễn lỗi HTTP, 3 query/enrichment, 10 sync/scheduler/config, 22 VNPay signing/URL/service/query/scheduler) và 159 integration tests MySQL (27 identity/auth/profile,
 8 schema vận đơn, 4 persistence/domain, 6 tạo đơn/idempotency, 9 counter API, 13 Customer shipment API,
-14 sync/atomic claim, 17 recovery/retry, 12 error/API contract, 19 financial schema/persistence/concurrency, 10 VNPay payment attempt). Checkpoint Task 20 đã chạy toàn bộ 246 test trên Java/MySQL cục bộ, không Docker.
+14 sync/atomic claim, 17 recovery/retry, 12 error/API contract, 19 financial schema/persistence/concurrency, 10 VNPay payment attempt, 20 IPN/reconciliation/paid sync). Checkpoint Task 21 đã chạy toàn bộ 276 test trên Java/MySQL cục bộ, không Docker.
 Các ca mới kiểm tra chuẩn hóa snapshot, xác minh phí, replay trước dependency,
 hai request đồng thời cùng key (cùng hoặc khác payload), retry collision tracking,
 rollback toàn bộ khi một item lỗi và HTTP dependency chạy ngoài transaction.
@@ -112,5 +112,17 @@ python test/tools/verify_packaging.py
 Task 20: VnPaySignerTest/VnPayHttpAdapterTest dùng fixture độc lập Python/Node,
 PaymentServiceTest kiểm tra guards và replay. PaymentAttemptIT kiểm tra controller,
 security, phí backend, pending replay, hai transaction đồng thời, hết hạn/UNKNOWN,
-merchant rotation và lỗi amount trước insert. OpenAPI công bố 12 path/14 operation.
+merchant rotation và lỗi amount trước insert. OpenAPI Task 20 công bố 12 path/14 operation.
 Không chạy VNPay Sandbox thật; IPN/query thuộc Task 21.
+
+Task 21: VnPayQueryHttpAdapterTest có 6 ca HTTP loopback, fixture PIPE/HMAC Python
+độc lập, checksum request JCA trong test, JSON trùng/trailing/type, correlation,
+amount, timeout và response size. PaymentReconciliationTest có 4 ca batch/config,
+bao gồm scheduler độc lập với shipment scheduling và tắt worker theo cấu hình.
+PaymentNotificationIT có 20 ca MySQL/MockMvc: IPN, Return, duplicate/concurrent,
+late PAID, canceled paid, claimed lease trước HTTP, UNKNOWN/query91/type02,
+IPN thắng query cũ, worker cũ không ghi đè lease mới, một submit VNPAY PAID,
+Shipping lỗi giữ PAID, retry chắc chắn chưa gửi và chặn resubmit sau hủy.
+Probe bỏ lease guard làm regression Test_reconcile_008 fail; guard đã khôi phục,
+full suite cuối đạt. Test profile tắt cả hai scheduler, không ảnh hưởng app config.
+OpenAPI hiện 14 path/16 operation. Sandbox thật vẫn chưa chạy.

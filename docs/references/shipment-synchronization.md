@@ -1,6 +1,6 @@
 # Đồng bộ vận đơn bằng MySQL scheduler
 
-Cập nhật Task 16, 27/11/2026. Chỉ dùng các trường sẵn có trên shipments, không có
+Cập nhật Task 21, 29/11/2026. Chỉ dùng các trường sẵn có trên shipments, không có
 integration_tasks, bảng hàng đợi hoặc migration mới. Chạy trong tiến trình Java
 Spring Boot, không cần Docker hay worker riêng.
 
@@ -10,7 +10,7 @@ Spring Boot, không cần Docker hay worker riêng.
    đa batch_size ID theo sync_next_attempt_at rồi shipment_id. Hai lô chạy tuần tự,
    không giữ transaction trong vòng lặp. Lỗi quét phục hồi không chặn lô gửi mới.
 2. Mỗi đơn được claim bằng UPDATE có điều kiện trong transaction REQUIRES_NEW:
-   PENDING, CASH, cancellation_status=NONE, cancelled_at=NULL, đã đến hạn và còn
+   PENDING, CASH hoặc VNPAY có payment VNPAY PAID, cancellation_status=NONE, cancelled_at=NULL, đã đến hạn và còn
    ngân sách attempt. UPDATE
    đặt PROCESSING, timestamp theo microsecond và tăng attempt. Chỉ khi cập nhật đúng
    một hàng mới đọc snapshot/items và trả quyền gửi; transaction commit trước HTTP.
@@ -119,3 +119,10 @@ Profile test nằm hoàn toàn trong test/ và tắt scheduler nền để trán
 của các integration test khác. Kiểm thử scheduler chủ động gọi runBatch hoặc dùng
 context riêng xác minh cấu hình task. HTTP mock/loopback chỉ phục vụ development/test,
 không phải contract Go chính thức.
+
+Task 21 bổ sung PAID local vào candidate, atomic claim và điều kiện retry/recovery.
+Việc IPN/query ghi PAID và mở PENDING là cùng transaction; claim vẫn kiểm tra PAID
+thêm lần nữa. VNPAY PENDING bị sửa sync_status tùy ý vẫn không được gửi.
+Callback/query đến sau hủy ghi nhận PAID thực tế, không mở gửi. Shipping lỗi không
+làm mất PAID. Retry chỉ với bằng chứng chắc chắn chưa gửi hoặc contract cho phép,
+không suy luận từ việc chưa nhận response.

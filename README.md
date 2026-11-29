@@ -16,11 +16,10 @@ với xác thực service và quyền riêng. Task 14 đã có [API Customer t�
 giới hạn quyền sở hữu và giữ snapshot khi Shipping lỗi. Task 15 đã có
 [scheduler MySQL và atomic claim](docs/references/shipment-synchronization.md), gửi CASH
 và chặn VNPAY khi chưa có dữ liệu thanh toán xác minh. Task 16 đã có phục hồi sau
-restart, đối soát UNKNOWN và retry có backoff khi đủ bằng chứng an toàn. Thanh toán
-còn ở các task tiếp theo.
+restart, đối soát UNKNOWN và retry có backoff khi đủ bằng chứng an toàn. Thanh toán có tạo attempt, IPN và query tại Tasks 20–21; CASH/lịch sử và hoàn tiền còn ở các task sau.
 Task 17 chuẩn hóa [Customer API và error contract](docs/customer-api.md): phân trang
 dùng `items`, validation dùng `fieldErrors`, Problem Details có correlation ID.
-Swagger tại `/swagger-ui/index.html` có bốn nhóm auth/customer/internal/public;
+Swagger tại `/swagger-ui/index.html` có năm nhóm auth/customer/internal/public/payments;
 chỉ công bố endpoint Customer đã triển khai.
 Task 10 đã có Interface/HTTP Adapter và mock
 server độc lập; giao thức mô phỏng chưa phải API Contract Go chính thức.
@@ -101,12 +100,12 @@ hiện tại, không in secret hoặc thực thi nội dung file. Có thể dùn
 Variables của IDE thay thế. Health: `/api/v1/public/health`.
 Mock tích hợp chạy bằng `python test/mock-server/server.py`; xem
 [hướng dẫn mô phỏng](test/mock-server/README.md). Không cần bật mock để chạy unit test.
-Scheduler mặc định xử lý tối đa 10 đơn cần đối soát rồi 10 đơn CASH đến hạn mỗi chu kỳ;
+Scheduler mặc định xử lý tối đa 10 đơn cần đối soát rồi 10 đơn CASH hoặc VNPAY PAID đến hạn mỗi chu kỳ;
 nghỉ 10 giây sau chu kỳ. SHIPMENT_SYNC_ENABLED=false tắt scheduler. PROCESSING quá
 2 phút được đối soát; UNKNOWN tra cứu lại sau 1 phút, không tự gửi lại. Retry an toàn
 dùng backoff từ 30 giây, tối đa 5 lần submit. Adapter hiện tại chưa cho retry sau
 NOT_FOUND khi chưa xác minh contract. Xem [cấu hình và điều kiện retry](docs/references/shipment-synchronization.md).
-VNPAY chỉ được bật sau khi nối payment đã xác minh PAID tại Task 21.
+VNPAY chỉ được gửi khi có payment PAID đã xác minh; lỗi Shipping vẫn giữ nguyên PAID.
 
 Task 18 đã đối chiếu [giao thức VNPay](docs/references/vnpay-sandbox.md) và ghi
 [điều kiện tích hợp](docs/references/integration-readiness.md). Smoke Sandbox
@@ -119,8 +118,16 @@ lớp lưu trữ và primitive khóa/claim. Xem [checkpoint Task 19](docs/verifi
 Task 20 có POST `/api/v1/customer/shipments/{id}/payments/vnpay`: tạo attempt và
 URL ký HMAC-SHA512, khóa chống tạo trùng, dùng phí từ backend. Thiếu merchant trả
 503 an toàn và không lưu attempt mới. IPN/Return/query và mở đồng bộ đơn đã PAID
-thuộc Task 21; hiện chưa chạy luồng thanh toán đầy đủ trên Sandbox. Xem
+đã có tại Task 21; hiện chưa chạy luồng thanh toán đầy đủ trên Sandbox. Xem
 [checkpoint Task 20](docs/verification/2026-11-29-vnpay-payment-attempt-checkpoint.md).
+
+Task 21 đã có IPN, Return điều hướng cố định và querydr với checksum PIPE.
+Scheduler đối soát lưu lease trực tiếp trên payments, HTTP ngoài transaction,
+không kết luận thất bại từ timeout hoặc hết hạn local. Không thêm bảng/migration.
+PAID sau hủy được giữ để nối hoàn tiền ở Task 24; hiện chưa có worker refund.
+VNPAY_RESULT_URL phải dùng origin trong CORS allowlist và path kết quả cố định;
+VNPAY_RECONCILIATION_ENABLED=false tắt đối soát độc lập với scheduler vận đơn.
+Xem [checkpoint Task 21](docs/verification/2026-11-29-vnpay-callback-checkpoint.md).
 
 ## Kiểm thử
 
