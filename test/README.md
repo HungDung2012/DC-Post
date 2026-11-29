@@ -39,9 +39,9 @@ thứ hai; hai database và tài khoản được phân quyền riêng có thể
 `test/compose.yml` chỉ được giữ làm tham chiếu lịch sử, không được tự khởi chạy trên máy này.
 
 Hiện có 95 test nghiệp vụ/HTTP (45 identity/auth/profile, 18 adapter, 1 tracking generator,
-18 tạo đơn/biểu diễn lỗi HTTP, 3 query/enrichment, 10 sync/scheduler/config) và 110 integration tests MySQL (27 identity/auth/profile,
+18 tạo đơn/biểu diễn lỗi HTTP, 3 query/enrichment, 10 sync/scheduler/config) và 129 integration tests MySQL (27 identity/auth/profile,
 8 schema vận đơn, 4 persistence/domain, 6 tạo đơn/idempotency, 9 counter API, 13 Customer shipment API,
-14 sync/atomic claim, 17 recovery/retry, 12 error/API contract). Checkpoint Task 17 đã chạy toàn bộ 205 test trên Java/MySQL cục bộ, không Docker.
+14 sync/atomic claim, 17 recovery/retry, 12 error/API contract, 19 financial schema/persistence/concurrency). Checkpoint Task 19 đã chạy toàn bộ 224 test trên Java/MySQL cục bộ, không Docker.
 Các ca mới kiểm tra chuẩn hóa snapshot, xác minh phí, replay trước dependency,
 hai request đồng thời cùng key (cùng hoặc khác payload), retry collision tracking,
 rollback toàn bộ khi một item lỗi và HTTP dependency chạy ngoài transaction.
@@ -75,6 +75,15 @@ Integration tests kiểm tra migration, rollback khi ghi role lỗi, refresh đ�
 CSRF/CORS/API key, thu hồi token và đổi mật khẩu. Các tài khoản fixture được rollback
 hoặc xóa sau test. Nhánh lỗi liên kết role dùng repository spy chỉ ở test để đưa ra
 role ID không tồn tại; kiểm tra FK và rollback vẫn chạy trên MySQL thật.
+
+FinancialSchemaIT kiểm tra đúng 7 bảng và Flyway, unique reference/request/payment
+refund, DECIMAL(15,2), VND nguyên, enum local và FK không cascade. FinancialPersistenceIT
+kiểm tra JPA/UTC/provider metadata, JSON request history, query attempt PENDING/UNKNOWN/
+PAID dưới shipment lock và current read, hai transaction cùng snapshot cũ chỉ tạo
+một attempt, atomic claim refund chỉ một worker và không claim lại PROCESSING.
+Đây là primitive persistence, chưa phải kiểm thử luồng thanh toán/hoàn tiền thật.
+Không gọi VNPay Sandbox; eligibility, metadata trước HTTP và reconciliation thuộc
+Tasks 20–24. Bằng chứng tại docs/verification/2026-11-29-financial-schema-checkpoint.md.
 
 Để chạy riêng một integration class không chạy lại unit suite:
 

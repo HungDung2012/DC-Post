@@ -1,10 +1,10 @@
 # Điều kiện sẵn sàng tích hợp Customer
 
-Cập nhật 29/11/2026 tại Task 18. Chỉ Customer; không xác lập API Contract cho Go.
+Cập nhật 29/11/2026 sau Task 19. Chỉ Customer; không xác lập API Contract cho Go.
 
 | Dependency | Bằng chứng hiện có | Còn thiếu trước tích hợp thật |
 |---|---|---|
-| MySQL/Java cục bộ | Checkpoint Task 17 đã xác minh build, 205 tests | Task 19 bổ sung migration tài chính và test MySQL riêng; không Docker |
+| MySQL/Java cục bộ | Checkpoint Task 19: V3 schema tài chính, build và 224 tests đạt; không Docker | Payment/refund API và nghiệp vụ thuộc Tasks 20–24; database test tách development |
 | Shipping | Interface, HTTP adapter theo protocol development; mock chỉ trong test/ | Contract tiếp nhận, xác thực, idempotency, tra cứu theo ref, hủy/đối soát, status và PII allowlist được nhóm xác nhận |
 | Pricing | Tích hợp abstraction và test protocol development | Contract địa chỉ, đơn vị, xác minh lại phí, semantics lỗi |
 | Warehouse | Abstraction/list/validation development | Contract và kiểu ID thật; hiện INT tạm theo chủ dự án, chưa được nhóm xác nhận |

@@ -27,7 +27,7 @@ class ShipmentSchemaIT {
         if (connection != null) { try { connection.rollback(); } finally { connection.close(); } }
     }
 
-    /** Exactly the two planned shipment tables are introduced, without technical queue tables. */
+    /** The full migrated schema retains the seven approved tables, without technical queue tables. */
     @Test
     void Test_migrate_001() throws Exception {
         var tables = new HashSet<String>();
@@ -35,7 +35,7 @@ class ShipmentSchemaIT {
             while (result.next()) tables.add(result.getString("TABLE_NAME"));
         }
         tables.remove("flyway_schema_history");
-        assertThat(tables).containsExactlyInAnyOrder("users", "roles", "user_roles", "shipments", "shipment_items");
+        assertThat(tables).containsExactlyInAnyOrder("users", "roles", "user_roles", "shipments", "shipment_items", "payments", "refunds");
     }
 
     private void requireSchema() throws Exception {

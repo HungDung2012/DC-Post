@@ -113,6 +113,10 @@ Task 18 đã đối chiếu [giao thức VNPay](docs/references/vnpay-sandbox.md
 payment/query/IPN/refund chưa chạy do thiếu merchant và IPN; chưa xác minh cách
 xác nhận refund cuối cùng. Không tự báo SUCCESS hoặc gửi lại refund chưa rõ.
 
+Task 19 đã tạo schema/JPA payment và refund, giữ đúng 7 bảng nghiệp vụ. Đây là
+lớp lưu trữ và primitive khóa/claim; chưa có endpoint hay scheduler thanh toán/
+hoàn tiền. Xem [checkpoint Task 19](docs/verification/2026-11-29-financial-schema-checkpoint.md).
+
 ## Kiểm thử
 
 Xem [test/README.md](test/README.md). Test chỉ nằm trong `test/`, không nằm trong
