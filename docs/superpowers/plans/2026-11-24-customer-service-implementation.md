@@ -14,7 +14,7 @@
 
 **Cập nhật bắt buộc ngày 24/11/2026:** Chủ dự án yêu cầu bỏ Docker khi code/test vì máy thiếu bộ nhớ. Không tự chạy Docker, build image hoặc khởi động container. Backend chạy trực tiếp bằng Java/Maven; Frontend bằng Vite; dùng MySQL đã cài trên máy. `mvn test` chỉ chạy test nghiệp vụ/HTTP không cần database; profile `integration` chạy riêng khi MySQL test cục bộ đã cấu hình. Maven và JVM test giới hạn heap 256 MB, 2 CPU; thực hiện tuần tự. Các bằng chứng Docker ở checkpoint trước chỉ là lịch sử, không phải hướng dẫn tiếp tục.
 
-Ngày lập: 24/11/2026. Design và implementation plan đã được chủ dự án duyệt; đang triển khai. Tasks 01–17 và 19 đã được triển khai và review. Task 18 đã đối chiếu protocol/tài liệu và review, còn gate Sandbox merchant/IPN/refund cuối cùng chưa xác minh; được tiếp tục schema/fixture theo plan. Tasks 20–34 chưa triển khai. Checkpoint Task 19 ngày 29/11/2026 đã xác minh 224 test (95 test nghiệp vụ/HTTP và 129 test MySQL cục bộ), không Docker. Bằng chứng tại `docs/verification/2026-11-29-financial-schema-checkpoint.md`; Task 18 tại `docs/verification/2026-11-29-vnpay-readiness-checkpoint.md`. Các checkpoint trước giữ làm lịch sử. Các snippet dưới đây là hướng dẫn, không thay thế source và báo cáo kiểm thử thực tế.
+Ngày lập: 24/11/2026. Design và implementation plan đã được chủ dự án duyệt; đang triển khai. Tasks 01–17 và 19 đã được triển khai và review. Task 18 đã đối chiếu protocol/tài liệu và review, còn gate Sandbox merchant/IPN/refund cuối cùng chưa xác minh; được tiếp tục schema/fixture theo plan. Task 20 đã triển khai và review, toàn suite 246 tests đạt (107 JVM/HTTP + 139 MySQL), bằng chứng tại `docs/verification/2026-11-29-vnpay-payment-attempt-checkpoint.md`. Tasks 21–34 chưa triển khai. Checkpoint Task 19 ngày 29/11/2026 đã xác minh 224 test (95 test nghiệp vụ/HTTP và 129 test MySQL cục bộ), không Docker. Bằng chứng tại `docs/verification/2026-11-29-financial-schema-checkpoint.md`; Task 18 tại `docs/verification/2026-11-29-vnpay-readiness-checkpoint.md`. Các checkpoint trước giữ làm lịch sử. Các snippet dưới đây là hướng dẫn, không thay thế source và báo cáo kiểm thử thực tế.
 
 Nguồn: `PROJECT_SPEC.md` và `docs/superpowers/specs/2026-11-24-customer-service-design.md`. Không thay đổi nghiệp vụ đã thống nhất. Không thêm bảng, role, service hoặc framework kiểm thử Frontend.
 
@@ -426,11 +426,16 @@ refund hay scheduler tài chính; không mở gate Sandbox Task 18.
 
 **Files:** Create `customer-service/src/main/java/com/dcpost/customer/integration/vnpay/VnPayClient.java`, `customer-service/src/main/java/com/dcpost/customer/integration/vnpay/VnPayHttpAdapter.java`, `customer-service/src/main/java/com/dcpost/customer/integration/vnpay/VnPaySigner.java`, `customer-service/src/main/java/com/dcpost/customer/payment/service/PaymentService.java`, `customer-service/src/main/java/com/dcpost/customer/payment/controller/PaymentController.java`, `test/backend/src/test/java/com/dcpost/customer/payment/PaymentServiceTest.java`, `test/backend/src/test/java/com/dcpost/customer/integration/vnpay/VnPaySignerTest.java`.
 
-- [ ] RED bằng vector chữ ký/encoding lấy từ tài liệu provider, gồm ký tự tiếng Việt, tham số rỗng, amount scale và sai chữ ký. Không tự dùng chính implementation tạo expected signature.
-- [ ] `PaymentService.createVnPayPayment(long customerId, long shipmentId)` khóa shipment, kiểm tra chủ sở hữu/phương thức/chưa hủy/chưa PAID/chưa có attempt chưa rõ; lưu reference duy nhất và amount từ shipping_fee.
-- [ ] Xây signed URL theo protocol chính thức; không lấy amount/merchant/return target tùy ý từ Frontend. Không giữ transaction trong HTTP nếu thao tác provider cần network.
-- [ ] `POST /api/v1/customer/shipments/{id}/payments/vnpay` trả paymentId/paymentUrl/expiry; không có secret. Retry request khi attempt đang PENDING trả cùng attempt an toàn thay vì tạo lần thu mới.
-- [ ] Install/test `PaymentServiceTest,VnPaySignerTest`. Commit `feat: create verified vnpay payment attempts`.
+- [x] RED bằng vector chữ ký/encoding lấy từ tài liệu provider, gồm ký tự tiếng Việt, tham số rỗng, amount scale và sai chữ ký. Không tự dùng chính implementation tạo expected signature.
+- [x] `PaymentService.createVnPayPayment(long customerId, long shipmentId)` khóa shipment, kiểm tra chủ sở hữu/phương thức/chưa hủy/chưa PAID/chưa có attempt chưa rõ; lưu reference duy nhất và amount từ shipping_fee.
+- [x] Xây signed URL theo protocol chính thức; không lấy amount/merchant/return target tùy ý từ Frontend. Không giữ transaction trong HTTP nếu thao tác provider cần network.
+- [x] `POST /api/v1/customer/shipments/{id}/payments/vnpay` trả paymentId/paymentUrl/expiry; không có secret. Retry request khi attempt đang PENDING trả cùng attempt an toàn thay vì tạo lần thu mới.
+- [x] Install/test `PaymentServiceTest,VnPaySignerTest`. Commit `feat: create verified vnpay payment attempts`.
+
+Ghi chú triển khai: method nhận thêm `String clientIp` từ servlet remoteAddr để ký PAY.
+Tạo URL chỉ ký cục bộ, không gọi HTTP trong transaction. Vector dùng trường ví dụ
+chính thức và key fixture công khai, oracle Python/Node độc lập; không có merchant
+secret công khai để tái hiện chữ ký thật. Không migration hoặc mở đồng bộ VNPAY.
 
 ## Task 21: IPN, Return URL và payment reconciliation
 

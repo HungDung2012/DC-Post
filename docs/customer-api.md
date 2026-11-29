@@ -20,9 +20,10 @@ API Contract cho backend Go, Pricing, Warehouse hoặc nghiệp vụ vận chuy�
 | customer | POST | `/api/v1/customer/shipments` | 201, ShipmentCreated | Bearer + Idempotency-Key |
 | customer | GET | `/api/v1/customer/shipments` | 200, trang vận đơn | Bearer |
 | customer | GET | `/api/v1/customer/shipments/{id}` | 200, snapshot + tracking | Bearer |
+| customer | POST | `/api/v1/customer/shipments/{id}/payments/vnpay` | 200, VnPayPaymentResponse | Bearer |
 | internal | POST | `/api/v1/internal/shipments` | 201, ShipmentCreated | X-API-Key + Idempotency-Key |
 
-Hiện có 11 path, 13 operation. Không có API sửa/xóa vận đơn. API payment/refund,
+Hiện có 12 path, 14 operation. Không có API sửa/xóa vận đơn. API callback/query/refund,
 hủy, tra cứu công khai, dashboard, báo phí và danh sách bưu cục cho Frontend còn
 ở các task sau; chưa xuất bản các endpoint này trong OpenAPI. Quyền xác nhận CASH
 đã được chuẩn bị trong security nhưng controller nghiệp vụ chưa được triển khai.
@@ -130,6 +131,32 @@ với tracking.availability=UNAVAILABLE và errorCode an toàn. NOT_READY nghĩa
 đồng bộ; AVAILABLE chỉ khi adapter trả dữ liệu hợp lệ. Không suy ra trạng thái vận
 chuyển hoặc thanh toán từ syncStatus. Không lộ request key/hash hoặc metadata scheduler.
 
+## Tạo giao dịch VNPay (Task 20)
+
+POST `/api/v1/customer/shipments/{id}/payments/vnpay` yêu cầu Bearer, không cần
+request body. HTTP 200 gồm paymentId, paymentUrl, expiresAt (UTC). Backend lấy
+customer từ principal, phí từ shipment, merchant và Return URL từ cấu hình;
+Frontend chuyển hướng tới paymentUrl. Không nhận số tiền hoặc đích redirect từ client.
+
+Attempt có hạn 15 phút. Gọi lại khi PENDING chưa hết hạn trả cùng ID/reference/expiry;
+URL ký theo IP trực tiếp của request hiện tại, không tin X-Forwarded-For. Khóa
+shipment trong transaction ngăn hai request tạo hai attempt. Tạo URL chỉ ký cục bộ,
+không gọi HTTP tới provider khi đang giữ khóa.
+
+Chỉ chủ sở hữu đơn VNPAY, WAITING_PAYMENT, chưa hủy và không có yêu cầu hủy đang
+xử lý mới được mở thanh toán. PAID, UNKNOWN, nhiều attempt chưa rõ hoặc PENDING
+hết hạn bị chặn; không tự coi hết hạn là chưa thu tiền. FAILED/EXPIRED đã xác định
+cho phép attempt mới khi đơn còn đủ điều kiện. Callback và đối soát thuộc Task 21.
+
+HTTP 404 SHIPMENT_NOT_FOUND che giấu tài nguyên không thuộc chủ sở hữu. HTTP 409:
+PAYMENT_NOT_ALLOWED, PAYMENT_ALREADY_PAID, PAYMENT_RECONCILIATION_REQUIRED hoặc
+VNPAY_AMOUNT_UNSUPPORTED. HTTP 503 VNPAY_UNAVAILABLE khi thiếu/sai cấu hình hoặc
+merchant đã đổi so với attempt cũ. Lỗi cấu hình/số tiền không tạo attempt mới.
+VND phải nguyên không âm, sau nhân 100 tối đa 12 chữ số.
+
+Task 20 giữ payment PENDING và shipment WAITING_PAYMENT. Chưa có IPN/Return/query
+handler, chưa xác nhận PAID hoặc gửi đơn VNPAY. Chưa chạy giao dịch Sandbox thật.
+
 ## Error contract
 
 Ví dụ lỗi validation (correlation ID minh họa):
@@ -174,7 +201,7 @@ lỗi filter không bắt buộc có. FEE_CHANGED bổ sung currentFee là số 
 
 Route ngoài allowlist có thể bị security từ chối trước MVC. Không trả stack trace,
 SQL, token, cookie, credential hoặc nguyên response dependency. Không đổi giao dịch
-đã PAID thành FAILED vì Shipping lỗi; các API thanh toán sẽ bổ sung tại task tương ứng.
+đã PAID thành FAILED vì Shipping lỗi; các API callback/query và hoàn tiền sẽ bổ sung tại task tương ứng.
 
 ## OpenAPI và Swagger
 
@@ -183,6 +210,6 @@ SQL, token, cookie, credential hoặc nguyên response dependency. Không đổi
 - Nhóm và security scheme mô tả Bearer, API key, cookie/CSRF; không có giá trị key/token thật.
 - OPENAPI_ENABLED=false tắt công bố spec/UI khi cần cấu hình triển khai.
 
-Kiểm thử ErrorResponseIT gọi spec thật, xác minh 11 path hiện có, nhóm, security,
+Kiểm thử ErrorResponseIT gọi spec thật, xác minh 12 path hiện có, nhóm, security,
 response 201, schema items/fieldErrors và không lộ principal/credential. Toàn bộ test,
 mock và fixture ở test/, không thêm endpoint kiểm thử vào ứng dụng.

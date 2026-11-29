@@ -98,6 +98,11 @@ public class OpenApiConfiguration {
                 }
                 if (path.equals("/api/v1/customer/shipments/{id}"))
                     addProblem(operation, "404", "Shipment does not exist or is owned by another customer");
+                if (path.equals("/api/v1/customer/shipments/{id}/payments/vnpay")) {
+                    addProblem(operation, "404", "Shipment does not exist or is owned by another customer");
+                    addProblem(operation, "409", "Payment is not allowed, already paid, requires reconciliation or has an unsupported amount");
+                    addProblem(operation, "503", "VNPay configuration is unavailable or differs from the existing attempt");
+                }
                 operation.getResponses().values().forEach(response -> response.addHeaderObject("X-Correlation-ID",
                         new io.swagger.v3.oas.models.headers.Header().schema(new StringSchema().format("uuid"))));
             }));

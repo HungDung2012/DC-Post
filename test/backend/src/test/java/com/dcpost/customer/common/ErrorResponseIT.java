@@ -190,9 +190,15 @@ class ErrorResponseIT {
         var response = result.getResponse();
         var spec = json.readTree(response.getContentAsByteArray());
         var paths = spec.path("paths");
-        assertThat(paths.size()).isEqualTo(11);
+        assertThat(paths.size()).isEqualTo(12);
         paths.fieldNames().forEachRemaining(path -> assertThat(path).startsWith("/api/v1/")
-                .doesNotContain("pricing", "warehouse", "cash-confirmations", "vnpay", "probe"));
+                .doesNotContain("pricing", "warehouse", "cash-confirmations", "probe"));
+        var payment = paths.path("/api/v1/customer/shipments/{id}/payments/vnpay").path("post");
+        assertThat(payment.path("security").get(0).has("CustomerBearer")).isTrue();
+        assertThat(payment.path("responses").has("200")).isTrue();
+        for (String code : List.of("404", "409", "503"))
+            assertThat(payment.path("responses").path(code).path("content").has("application/problem+json")).isTrue();
+        assertThat(paths.has("/api/v1/payments/vnpay/ipn")).isFalse();
         var list = paths.path("/api/v1/customer/shipments").path("get");
         assertThat(list.path("tags").get(0).asText()).isEqualTo("customer");
         assertThat(list.path("security").get(0).has("CustomerBearer")).isTrue();

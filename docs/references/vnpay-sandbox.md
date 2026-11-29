@@ -208,3 +208,21 @@ Task 18. Xem [integration readiness](integration-readiness.md) cho điều kiệ
 
 Có thể tiếp tục schema và unit/HTTP adapter test bằng fixture trong `test/` theo
 plan. Không tuyên bố đã tích hợp Sandbox, không tạo fake success trong ứng dụng.
+
+## Implementation Task 20
+
+Signer dùng UTF-8/PHP urlencode: space thành +, * thành %2A, ~ thành %7E;
+sắp xếp tên vnp_, bỏ SecureHash/SecureHashType. PAY bỏ giá trị rỗng; callback
+giữ giá trị rỗng theo ví dụ PHP, từ chối vnp_ trùng, so sánh digest constant-time.
+Xác minh business callback thuộc Task 21.
+
+Fixture test/backend/src/test/resources/vnpay/signing-vectors.json được tạo bởi
+test/tools/generate_vnpay_vectors.py (Python stdlib, đối chiếu Node crypto),
+không dùng signer Java để tạo expected. Ví dụ PAY chính thức không công khai
+signing secret; vector dùng key fixture công khai, không tái hiện merchant thật.
+Có Unicode, punctuation và hai cách xử lý tham số rỗng.
+
+PaymentService khóa shipment, dùng phí backend, expiry 15 phút, giữ metadata gốc
+khi replay. Merchant đổi chặn ký attempt cũ; VND nguyên, wire tối đa 12 chữ số
+sau nhân 100. Không tự cho thanh toán lại khi PENDING hết hạn/UNKNOWN.
+Không migration. Smoke Sandbox thật vẫn CHƯA CHẠY; merchant/IPN/refund còn là gate.

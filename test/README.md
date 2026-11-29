@@ -38,10 +38,10 @@ Không trỏ test vào database development hoặc production. Không cần data
 thứ hai; hai database và tài khoản được phân quyền riêng có thể dùng chung MySQL cục bộ.
 `test/compose.yml` chỉ được giữ làm tham chiếu lịch sử, không được tự khởi chạy trên máy này.
 
-Hiện có 95 test nghiệp vụ/HTTP (45 identity/auth/profile, 18 adapter, 1 tracking generator,
-18 tạo đơn/biểu diễn lỗi HTTP, 3 query/enrichment, 10 sync/scheduler/config) và 129 integration tests MySQL (27 identity/auth/profile,
+Hiện có 107 test nghiệp vụ/HTTP (45 identity/auth/profile, 18 adapter, 1 tracking generator,
+18 tạo đơn/biểu diễn lỗi HTTP, 3 query/enrichment, 10 sync/scheduler/config, 12 VNPay signing/URL/service) và 139 integration tests MySQL (27 identity/auth/profile,
 8 schema vận đơn, 4 persistence/domain, 6 tạo đơn/idempotency, 9 counter API, 13 Customer shipment API,
-14 sync/atomic claim, 17 recovery/retry, 12 error/API contract, 19 financial schema/persistence/concurrency). Checkpoint Task 19 đã chạy toàn bộ 224 test trên Java/MySQL cục bộ, không Docker.
+14 sync/atomic claim, 17 recovery/retry, 12 error/API contract, 19 financial schema/persistence/concurrency, 10 VNPay payment attempt). Checkpoint Task 20 đã chạy toàn bộ 246 test trên Java/MySQL cục bộ, không Docker.
 Các ca mới kiểm tra chuẩn hóa snapshot, xác minh phí, replay trước dependency,
 hai request đồng thời cùng key (cùng hoặc khác payload), retry collision tracking,
 rollback toàn bộ khi một item lỗi và HTTP dependency chạy ngoài transaction.
@@ -108,3 +108,9 @@ Kiểm tra cách đóng gói sau khi build Backend:
 ```powershell
 python test/tools/verify_packaging.py
 ```
+
+Task 20: VnPaySignerTest/VnPayHttpAdapterTest dùng fixture độc lập Python/Node,
+PaymentServiceTest kiểm tra guards và replay. PaymentAttemptIT kiểm tra controller,
+security, phí backend, pending replay, hai transaction đồng thời, hết hạn/UNKNOWN,
+merchant rotation và lỗi amount trước insert. OpenAPI công bố 12 path/14 operation.
+Không chạy VNPay Sandbox thật; IPN/query thuộc Task 21.

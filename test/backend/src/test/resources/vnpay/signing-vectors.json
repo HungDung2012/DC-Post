@@ -1,0 +1,78 @@
+{
+  "secret": "task20-public-fixture-key-not-a-merchant-secret",
+  "vectors": [
+    {
+      "name": "official-pay-fields-with-test-key",
+      "callback": false,
+      "params": {
+        "vnp_Amount": "1806000",
+        "vnp_Command": "pay",
+        "vnp_CreateDate": "20210801153333",
+        "vnp_CurrCode": "VND",
+        "vnp_IpAddr": "127.0.0.1",
+        "vnp_Locale": "vn",
+        "vnp_OrderInfo": "Thanh toan don hang :5",
+        "vnp_OrderType": "other",
+        "vnp_ReturnUrl": "https://domainmerchant.vn/ReturnUrl",
+        "vnp_TmnCode": "DEMOV210",
+        "vnp_TxnRef": "5",
+        "vnp_Version": "2.1.0"
+      },
+      "canonical": "vnp_Amount=1806000&vnp_Command=pay&vnp_CreateDate=20210801153333&vnp_CurrCode=VND&vnp_IpAddr=127.0.0.1&vnp_Locale=vn&vnp_OrderInfo=Thanh+toan+don+hang+%3A5&vnp_OrderType=other&vnp_ReturnUrl=https%3A%2F%2Fdomainmerchant.vn%2FReturnUrl&vnp_TmnCode=DEMOV210&vnp_TxnRef=5&vnp_Version=2.1.0",
+      "signature": "5f0dd662aa154a18621a8fbf51b513f879751045565097e23cc6419fb2a677b4c9c258060ac057f98b71661e3021a20a77fe255e21a8d44fc671665e8c7735ba"
+    },
+    {
+      "name": "utf8-and-form-punctuation",
+      "callback": false,
+      "params": {
+        "vnp_OrderInfo": "Thanh toán Đơn + % & = / ? ~ * !",
+        "vnp_TxnRef": "unicode1"
+      },
+      "canonical": "vnp_OrderInfo=Thanh+to%C3%A1n+%C4%90%C6%A1n+%2B+%25+%26+%3D+%2F+%3F+%7E+%2A+%21&vnp_TxnRef=unicode1",
+      "signature": "a94d2e095944e3486dc06a977ac9c9edf7f1cfb6108eea0e56d0f1e7c1770c6b99618a2150b043fe3a4abc075e6d43fb3372eadcb952486ab6b6a1f20807629a"
+    },
+    {
+      "name": "empty-option-omitted-on-pay",
+      "callback": false,
+      "params": {
+        "vnp_TxnRef": "empty1",
+        "vnp_BankCode": "",
+        "vnp_Locale": null
+      },
+      "canonical": "vnp_TxnRef=empty1",
+      "signature": "26c3c49e8b85239fe203ca70a855ab8a554e1ccd061a82afb33bd28ad9b9f522bb2bcb6c76c2758b41ae54c9943825261999c3d75f1c12b28bbfd10607c09027"
+    },
+    {
+      "name": "empty-option-included-on-callback",
+      "callback": true,
+      "params": {
+        "vnp_TxnRef": "empty1",
+        "vnp_BankTranNo": "",
+        "vnp_ResponseCode": "00"
+      },
+      "canonical": "vnp_BankTranNo=&vnp_ResponseCode=00&vnp_TxnRef=empty1",
+      "signature": "59d5c82283285360b4ccf54f1e1871c1458be65d0849796463d778318f628f66117711de066336eb280019e1cf29a36e1d9580af4d13691c8a42f912ddf86329"
+    },
+    {
+      "name": "adapter-fixed-payment",
+      "callback": false,
+      "params": {
+        "vnp_Amount": "2500000",
+        "vnp_Command": "pay",
+        "vnp_CreateDate": "20261129120000",
+        "vnp_CurrCode": "VND",
+        "vnp_ExpireDate": "20261129121500",
+        "vnp_IpAddr": "203.0.113.9",
+        "vnp_Locale": "vn",
+        "vnp_OrderInfo": "Thanh toan van don attempt1",
+        "vnp_OrderType": "other",
+        "vnp_ReturnUrl": "http://localhost:18080/api/v1/payments/vnpay/return",
+        "vnp_TmnCode": "TEST0001",
+        "vnp_TxnRef": "attempt1",
+        "vnp_Version": "2.1.0"
+      },
+      "canonical": "vnp_Amount=2500000&vnp_Command=pay&vnp_CreateDate=20261129120000&vnp_CurrCode=VND&vnp_ExpireDate=20261129121500&vnp_IpAddr=203.0.113.9&vnp_Locale=vn&vnp_OrderInfo=Thanh+toan+van+don+attempt1&vnp_OrderType=other&vnp_ReturnUrl=http%3A%2F%2Flocalhost%3A18080%2Fapi%2Fv1%2Fpayments%2Fvnpay%2Freturn&vnp_TmnCode=TEST0001&vnp_TxnRef=attempt1&vnp_Version=2.1.0",
+      "signature": "7b4a84d706214a732ecbe4f6e54e58ef1b16a6dd2040b7ba08fc806a7e81e88bd81113b631c72905b3150c62af9ed2e28876cb3c2da35f6b6886bbb57b2f39f7"
+    }
+  ]
+}

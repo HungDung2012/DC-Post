@@ -1,15 +1,15 @@
 # Điều kiện sẵn sàng tích hợp Customer
 
-Cập nhật 29/11/2026 sau Task 19. Chỉ Customer; không xác lập API Contract cho Go.
+Cập nhật 29/11/2026 sau Task 20. Chỉ Customer; không xác lập API Contract cho Go.
 
 | Dependency | Bằng chứng hiện có | Còn thiếu trước tích hợp thật |
 |---|---|---|
-| MySQL/Java cục bộ | Checkpoint Task 19: V3 schema tài chính, build và 224 tests đạt; không Docker | Payment/refund API và nghiệp vụ thuộc Tasks 20–24; database test tách development |
+| MySQL/Java cục bộ | Checkpoint Task 20: V3, payment attempt, build và 246 tests đạt; không Docker | Payment/refund API và nghiệp vụ còn lại thuộc Tasks 21–24; database test tách development |
 | Shipping | Interface, HTTP adapter theo protocol development; mock chỉ trong test/ | Contract tiếp nhận, xác thực, idempotency, tra cứu theo ref, hủy/đối soát, status và PII allowlist được nhóm xác nhận |
 | Pricing | Tích hợp abstraction và test protocol development | Contract địa chỉ, đơn vị, xác minh lại phí, semantics lỗi |
 | Warehouse | Abstraction/list/validation development | Contract và kiểu ID thật; hiện INT tạm theo chủ dự án, chưa được nhóm xác nhận |
 | Internal Customer/CASH | Service principal và quyền riêng | Nhóm thống nhất nguồn actor ID, key, biên nhận và xác nhận tiền; CUSTOMER JWT không thay service key |
-| VNPay protocol | Đã đọc 3 trang chính thức HTTP 200, [ghi chú giao thức](vnpay-sandbox.md) | Fixture độc lập và adapter chưa triển khai; giới hạn chữ ký/response đã ghi rõ |
+| VNPay protocol | Đã đọc 3 trang chính thức HTTP 200, [ghi chú giao thức](vnpay-sandbox.md) | Fixture độc lập và adapter ký URL đã triển khai; IPN/query/refund chưa triển khai |
 | VNPay merchant | .env chưa có TmnCode/HashSecret/IPN URL | Merchant Sandbox và quyền payment/query/refund; không đưa credential vào Git/log |
 | VNPay IPN | Tài liệu yêu cầu server-to-server HTTPS | URL công khai có SSL, đăng ký với VNPay, chứng minh callback tới backend; localhost không đủ |
 | VNPay refund | Có mô tả request/response, pending 05/06 và duplicate 94 | Xác nhận semantics cuối cùng và cách query đúng refund; trước đó giữ PROCESSING, không tự gửi lại |
