@@ -64,7 +64,7 @@ class RegistrationHttpTest {
                         .content(BODY.replace("safe-password", "short")))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("code").value("VALIDATION_ERROR"))
-                .andExpect(jsonPath("errors.password").exists());
+                .andExpect(jsonPath("fieldErrors.password").exists());
         verifyNoInteractions(registration);
     }
 }

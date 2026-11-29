@@ -1,6 +1,6 @@
 # Customer authentication và hồ sơ
 
-Đây là API của Customer Backend ở checkpoint Tasks 01–09, không phải contract của
+Đây là API của Customer Backend, cập nhật error contract tại Task 17, không phải contract của
 service Go bên ngoài. Base URL development: `http://localhost:18080`.
 
 | Method | Path | Xác thực và kết quả |
@@ -40,7 +40,7 @@ Logout/đổi mật khẩu tăng auth_version và xóa refresh trong cùng trans
 kiểm tra lại active/role/version cho mỗi request Customer; access cũ bị từ chối ngay.
 Sau đổi mật khẩu, client cần xóa access đang giữ và đăng nhập lại.
 
-Lỗi dùng Problem Details với `code`, `correlationId` và `errors` khi có lỗi từng
+Lỗi dùng Problem Details với `code`, `correlationId` và `fieldErrors` khi có lỗi từng
 trường. Header `X-Correlation-ID` khớp ID trong body. Trùng email/phone: 409;
 validation/mật khẩu hiện tại sai: 400; chưa xác thực: 401; quyền/Origin/CSRF: 403;
 quá hạn mức: 429 kèm Retry-After. Không echo password hoặc token trong lỗi.
@@ -49,8 +49,10 @@ Auth writes (trừ logout) và public tracking được giới hạn 20 request/
 tiếp trong một tiến trình; tối đa 10.000 bucket có TTL. Không tin X-Forwarded-For.
 
 API nội bộ dùng `X-API-Key`, không dùng JWT Customer. Các permission hiện chuẩn bị
-cho `POST /api/v1/internal/shipments` và
-`POST /api/v1/internal/shipments/{id}/cash-confirmations`; controller nghiệp vụ sẽ
-được triển khai ở task tương ứng. Key riêng cho `counter` và `cashier`, mặc định
+cho `POST /api/v1/internal/shipments` (đã triển khai Task 13) và
+`POST /api/v1/internal/shipments/{id}/cash-confirmations` (chưa triển khai).
+Key riêng cho `counter` và `cashier`, mặc định
 trống nên bị từ chối. Tên principal là cấu hình quyền của Customer, không phải
 khẳng định contract hay tên service của thành viên khác.
+
+Tài liệu tổng hợp và OpenAPI: [Customer API v1](../customer-api.md).

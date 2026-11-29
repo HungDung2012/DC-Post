@@ -6,6 +6,7 @@ import com.dcpost.customer.user.dto.CustomerProfile;
 import com.dcpost.customer.user.dto.UpdateProfileRequest;
 import com.dcpost.customer.user.service.ProfileService;
 import jakarta.servlet.http.HttpServletResponse;
+import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.validation.Valid;
 import java.time.Duration;
 import org.springframework.beans.factory.annotation.Value;
@@ -27,19 +28,19 @@ public class ProfileController {
     }
 
     @GetMapping("/profile")
-    public CustomerProfile getProfile(@AuthenticationPrincipal CustomerPrincipal principal) {
+    public CustomerProfile getProfile(@Parameter(hidden = true) @AuthenticationPrincipal CustomerPrincipal principal) {
         return profiles.getProfile(principal.userId());
     }
 
     @PutMapping("/profile")
-    public CustomerProfile updateProfile(@AuthenticationPrincipal CustomerPrincipal principal,
+    public CustomerProfile updateProfile(@Parameter(hidden = true) @AuthenticationPrincipal CustomerPrincipal principal,
                                           @Valid @RequestBody UpdateProfileRequest request) {
         return profiles.updateProfile(principal.userId(), request);
     }
 
     @PostMapping("/change-password")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void changePassword(@AuthenticationPrincipal CustomerPrincipal principal,
+    public void changePassword(@Parameter(hidden = true) @AuthenticationPrincipal CustomerPrincipal principal,
                                @Valid @RequestBody ChangePasswordRequest request, HttpServletResponse response) {
         profiles.changePassword(principal.userId(), request.currentPassword(), request.newPassword());
         response.addHeader(HttpHeaders.SET_COOKIE, ResponseCookie.from("refresh_token", "").httpOnly(true)

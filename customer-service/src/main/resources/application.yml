@@ -24,6 +24,8 @@ server:
     include-message: never
     include-stacktrace: never
 springdoc:
+  # A global paths-to-match overrides the per-group filters in Springdoc.
+  packages-to-scan: com.dcpost.customer
   api-docs:
     enabled: ${OPENAPI_ENABLED:true}
   swagger-ui:

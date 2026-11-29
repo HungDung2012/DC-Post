@@ -18,11 +18,15 @@ giới hạn quyền sở hữu và giữ snapshot khi Shipping lỗi. Task 15 �
 và chặn VNPAY khi chưa có dữ liệu thanh toán xác minh. Task 16 đã có phục hồi sau
 restart, đối soát UNKNOWN và retry có backoff khi đủ bằng chứng an toàn. Thanh toán
 còn ở các task tiếp theo.
+Task 17 chuẩn hóa [Customer API và error contract](docs/customer-api.md): phân trang
+dùng `items`, validation dùng `fieldErrors`, Problem Details có correlation ID.
+Swagger tại `/swagger-ui/index.html` có bốn nhóm auth/customer/internal/public;
+chỉ công bố endpoint Customer đã triển khai.
 Task 10 đã có Interface/HTTP Adapter và mock
 server độc lập; giao thức mô phỏng chưa phải API Contract Go chính thức.
 Xem [bằng chứng checkpoint](docs/verification/2026-11-24-identity-checkpoint.md)
 và [cách gọi API xác thực](docs/references/customer-auth-api.md).
-Checkpoint mới nhất: [phục hồi/đối soát, 193 test trên Java/MySQL cục bộ](docs/verification/2026-11-27-shipment-recovery-checkpoint.md).
+Checkpoint mới nhất: [API/error contract, 205 test trên Java/MySQL cục bộ](docs/verification/2026-11-29-customer-api-checkpoint.md).
 
 ## Yêu cầu môi trường
 

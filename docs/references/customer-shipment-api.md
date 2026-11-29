@@ -1,6 +1,6 @@
 # Customer shipment API
 
-Cập nhật 26/11/2026, Task 14. Các endpoint này thuộc Customer Service, yêu cầu
+Cập nhật 29/11/2026, Task 17 (chuẩn hóa pagination/error contract). Các endpoint này thuộc Customer Service, yêu cầu
 `Authorization: Bearer <accessToken>` của Customer còn hiệu lực. Đây không phải API
 Contract của backend Go. Các yêu cầu không xác thực trả 401.
 
@@ -46,10 +46,10 @@ Thứ tự cố định createdAt giảm dần, shipmentId giảm dần để x�
 Mọi điều kiện và count đều giới hạn customer trong SQL trước phân trang; không gọi
 Shipping cho danh sách hoặc lọc dữ liệu ngoài sau phân trang.
 
-Response HTTP 200 gồm content, page, size, totalElements, totalPages, capabilities.
-Mỗi dòng content gồm shipmentId, trackingCode, recipientName, recipientPhone,
+Response HTTP 200 gồm items, page, size, totalElements, totalPages, capabilities.
+Mỗi dòng items gồm shipmentId, trackingCode, recipientName, recipientPhone,
 shippingFee, paymentMethod, pickupMethod, syncStatus, cancellationStatus, createdAt.
-Trang ngoài dữ liệu trả content rỗng. capabilities hiện là:
+Trang ngoài dữ liệu trả items rỗng. capabilities hiện là:
 
 ```json
 {"paymentMethodFilter":true,"paymentStatusFilter":false,"shippingStatusFilter":false}
@@ -87,3 +87,6 @@ nhận hoặc đưa vào response. Không retry mutation trong luồng đọc.
 Lỗi truy vấn trả Problem Details có code/correlationId và thông báo an toàn;
 INVALID_SHIPMENT_QUERY và FILTER_UNAVAILABLE trả 400. Giá trị enum/ngày/số sai định
 dạng cũng trả 400. Không trả SQL, stack trace hoặc secret.
+
+Task 17 dùng `items` thay `content` và `fieldErrors` thay `errors`, không có alias cũ.
+Xem [error contract và OpenAPI](../customer-api.md).

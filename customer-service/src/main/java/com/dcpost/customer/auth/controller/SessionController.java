@@ -5,6 +5,7 @@ import com.dcpost.customer.auth.dto.LoginRequest;
 import com.dcpost.customer.auth.service.AuthService;
 import com.dcpost.customer.security.CustomerPrincipal;
 import jakarta.servlet.http.HttpServletResponse;
+import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.validation.Valid;
 import java.time.Clock;
 import java.time.Duration;
@@ -30,7 +31,7 @@ public class SessionController {
     }
 
     @GetMapping("/csrf")
-    public Map<String, String> csrf(CsrfToken token) { return Map.of("token", token.getToken()); }
+    public Map<String, String> csrf(@Parameter(hidden = true) CsrfToken token) { return Map.of("token", token.getToken()); }
 
     @PostMapping("/login")
     public AuthSession login(@Valid @RequestBody LoginRequest request, HttpServletResponse response) {
@@ -40,7 +41,7 @@ public class SessionController {
     }
 
     @PostMapping("/refresh")
-    public AuthSession refresh(@CookieValue(name = "refresh_token", required = false) String refreshToken,
+    public AuthSession refresh(@Parameter(hidden = true) @CookieValue(name = "refresh_token", required = false) String refreshToken,
                                HttpServletResponse response) {
         var session = auth.refresh(refreshToken);
         writeRefresh(response, session);
@@ -49,7 +50,7 @@ public class SessionController {
 
     @PostMapping("/logout")
     @ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
-    public void logout(@AuthenticationPrincipal CustomerPrincipal principal, HttpServletResponse response) {
+    public void logout(@Parameter(hidden = true) @AuthenticationPrincipal CustomerPrincipal principal, HttpServletResponse response) {
         auth.logout(principal.userId(), principal.authVersion());
         response.addHeader(HttpHeaders.SET_COOKIE, cookie("").maxAge(Duration.ZERO).build().toString());
     }

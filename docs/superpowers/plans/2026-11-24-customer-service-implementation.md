@@ -14,7 +14,7 @@
 
 **Cập nhật bắt buộc ngày 24/11/2026:** Chủ dự án yêu cầu bỏ Docker khi code/test vì máy thiếu bộ nhớ. Không tự chạy Docker, build image hoặc khởi động container. Backend chạy trực tiếp bằng Java/Maven; Frontend bằng Vite; dùng MySQL đã cài trên máy. `mvn test` chỉ chạy test nghiệp vụ/HTTP không cần database; profile `integration` chạy riêng khi MySQL test cục bộ đã cấu hình. Maven và JVM test giới hạn heap 256 MB, 2 CPU; thực hiện tuần tự. Các bằng chứng Docker ở checkpoint trước chỉ là lịch sử, không phải hướng dẫn tiếp tục.
 
-Ngày lập: 24/11/2026. Design và implementation plan đã được chủ dự án duyệt; đang triển khai. Tasks 01–16 đã được triển khai và review; Tasks 17–34 chưa triển khai. Checkpoint Task 16 ngày 27/11/2026 đã xác minh 193 test (95 test nghiệp vụ/HTTP và 98 test MySQL cục bộ), không Docker. Bằng chứng tại `docs/verification/2026-11-27-shipment-recovery-checkpoint.md`; các checkpoint trước giữ làm lịch sử. Các snippet dưới đây là hướng dẫn, không thay thế source và báo cáo kiểm thử thực tế.
+Ngày lập: 24/11/2026. Design và implementation plan đã được chủ dự án duyệt; đang triển khai. Tasks 01–17 đã được triển khai và review; Tasks 18–34 chưa triển khai. Checkpoint Task 17 ngày 29/11/2026 đã xác minh 205 test (95 test nghiệp vụ/HTTP và 110 test MySQL cục bộ), không Docker. Bằng chứng tại `docs/verification/2026-11-29-customer-api-checkpoint.md`; các checkpoint trước giữ làm lịch sử. Các snippet dưới đây là hướng dẫn, không thay thế source và báo cáo kiểm thử thực tế.
 
 Nguồn: `PROJECT_SPEC.md` và `docs/superpowers/specs/2026-11-24-customer-service-design.md`. Không thay đổi nghiệp vụ đã thống nhất. Không thêm bảng, role, service hoặc framework kiểm thử Frontend.
 
@@ -374,11 +374,22 @@ vẫn bị chặn đến Task 21. Tham chiếu docs/references/shipment-synchron
 
 **Files:** Create `docs/customer-api.md`, `customer-service/src/main/java/com/dcpost/customer/common/dto/PageResponse.java`, `customer-service/src/main/java/com/dcpost/customer/common/exception/BusinessException.java`, `test/backend/src/test/java/com/dcpost/customer/common/ErrorResponseIT.java`; Modify `customer-service/src/main/java/com/dcpost/customer/common/exception/ApiExceptionHandler.java`.
 
-- [ ] RED cho validation 400, unauthenticated 401, internal permission 403, private missing 404, key mismatch/fee changed 409, rate limit 429 và dependency unavailable 503.
-- [ ] Trả Problem Details có code/correlationId/fieldErrors, không stack trace/SQL/secret. Thành công trả DTO/resource bình thường, page có items/page/size/totalElements/totalPages.
-- [ ] Ghi API Customer trong docs và Springdoc; các API Go chưa có contract không xuất bản từ app như API sở hữu của Customer.
-- [ ] Install/test `ErrorResponseIT`; kiểm tra OpenAPI chỉ mô tả đúng endpoint Customer và phân nhóm auth/internal/public.
-- [ ] Commit `docs: define customer api and error responses`.
+- [x] RED cho validation 400, unauthenticated 401, internal permission 403, private missing 404, key mismatch/fee changed 409, rate limit 429 và dependency unavailable 503.
+- [x] Trả Problem Details có code/correlationId/fieldErrors, không stack trace/SQL/secret. Thành công trả DTO/resource bình thường, page có items/page/size/totalElements/totalPages.
+- [x] Ghi API Customer trong docs và Springdoc; các API Go chưa có contract không xuất bản từ app như API sở hữu của Customer.
+- [x] Install/test `ErrorResponseIT`; kiểm tra OpenAPI chỉ mô tả đúng endpoint Customer và phân nhóm auth/internal/public.
+- [x] Commit `docs: define customer api and error responses`.
+
+Ghi chú Task 17: chuẩn hóa content → items và errors → fieldErrors, không giữ alias
+cũ trước khi triển khai Frontend nghiệp vụ. PageResponse là interface cấu trúc chung
+được ShipmentListResponse triển khai, giữ capabilities của shipment; không lồng
+pagination hoặc thêm wrapper success/data. BusinessException cung cấp status/code/
+safeDetail, ShipmentQueryException sử dụng mapping chung. Handler giữ status/headers
+của lỗi MVC, không trả raw exception; bổ sung fallback 500 an toàn. OpenAPI chỉ gồm
+11 path/13 operation đã triển khai, chia auth/customer/internal/public, ẩn principal
+và không xuất API ngoài phạm vi. Shared schema đăng ký trong customizer sau bước
+clone/prune; không đặt global paths-to-match vì lấn filter riêng từng group trong
+Springdoc hiện tại. Xem docs/customer-api.md và checkpoint Task 17.
 
 ## Task 18: Xác minh VNPay trước migration tài chính
 

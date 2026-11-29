@@ -4,6 +4,7 @@ import com.dcpost.customer.security.CustomerPrincipal;
 import com.dcpost.customer.shipment.dto.*;
 import com.dcpost.customer.shipment.model.*;
 import com.dcpost.customer.shipment.service.*;
+import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.validation.Valid;
 import java.time.Instant;
 import org.springframework.http.HttpStatus;
@@ -21,13 +22,13 @@ public class ShipmentController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public ShipmentCreated create(@AuthenticationPrincipal CustomerPrincipal principal,
+    public ShipmentCreated create(@Parameter(hidden = true) @AuthenticationPrincipal CustomerPrincipal principal,
             @RequestHeader("Idempotency-Key") String key, @Valid @RequestBody CreateShipmentRequest request) {
         return creation.create(principal, key, request);
     }
 
     @GetMapping
-    public ShipmentListResponse list(@AuthenticationPrincipal CustomerPrincipal principal,
+    public ShipmentListResponse list(@Parameter(hidden = true) @AuthenticationPrincipal CustomerPrincipal principal,
             @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size,
             @RequestParam(required = false) String q, @RequestParam(required = false) PaymentMethod paymentMethod,
             @RequestParam(required = false) SyncStatus syncStatus, @RequestParam(required = false) Instant createdFrom,
@@ -38,7 +39,7 @@ public class ShipmentController {
     }
 
     @GetMapping("/{id}")
-    public ShipmentDetailResponse detail(@AuthenticationPrincipal CustomerPrincipal principal, @PathVariable long id) {
+    public ShipmentDetailResponse detail(@Parameter(hidden = true) @AuthenticationPrincipal CustomerPrincipal principal, @PathVariable long id) {
         return queries.detail(principal, id);
     }
 }

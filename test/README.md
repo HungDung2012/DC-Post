@@ -39,9 +39,9 @@ thứ hai; hai database và tài khoản được phân quyền riêng có thể
 `test/compose.yml` chỉ được giữ làm tham chiếu lịch sử, không được tự khởi chạy trên máy này.
 
 Hiện có 95 test nghiệp vụ/HTTP (45 identity/auth/profile, 18 adapter, 1 tracking generator,
-18 tạo đơn/biểu diễn lỗi HTTP, 3 query/enrichment, 10 sync/scheduler/config) và 98 integration tests MySQL (27 identity/auth/profile,
+18 tạo đơn/biểu diễn lỗi HTTP, 3 query/enrichment, 10 sync/scheduler/config) và 110 integration tests MySQL (27 identity/auth/profile,
 8 schema vận đơn, 4 persistence/domain, 6 tạo đơn/idempotency, 9 counter API, 13 Customer shipment API,
-14 sync/atomic claim, 17 recovery/retry). Checkpoint Task 16 đã chạy toàn bộ 193 test trên Java/MySQL cục bộ, không Docker.
+14 sync/atomic claim, 17 recovery/retry, 12 error/API contract). Checkpoint Task 17 đã chạy toàn bộ 205 test trên Java/MySQL cục bộ, không Docker.
 Các ca mới kiểm tra chuẩn hóa snapshot, xác minh phí, replay trước dependency,
 hai request đồng thời cùng key (cùng hoặc khác payload), retry collision tracking,
 rollback toàn bộ khi một item lỗi và HTTP dependency chạy ngoài transaction.
@@ -67,6 +67,10 @@ restart từ trạng thái MySQL, PROCESSING hết hạn, UNKNOWN có lease, hai
 HTTP 500, response sai và read timeout sau khi server nhận POST, sau đó GET FOUND;
 chỉ một POST được gửi. ShipmentSyncPropertiesTest kiểm tra backoff có trần, cấu hình
 sai và processing timeout phải lớn hơn tổng timeout adapter. Không thêm test hook vào app.
+ErrorResponseIT gọi controller/security/MySQL thật, chỉ mock Pricing: validation có
+fieldErrors; malformed JSON/query/header; 401/403/404/409/429/502/503 và lỗi bất ngờ
+500 không lộ dữ liệu; pagination dùng items. Test gọi OpenAPI thật và từng nhóm,
+xác minh security, 201, schema map string, route ownership và không lộ principal/key.
 Integration tests kiểm tra migration, rollback khi ghi role lỗi, refresh đồng thời,
 CSRF/CORS/API key, thu hồi token và đổi mật khẩu. Các tài khoản fixture được rollback
 hoặc xóa sau test. Nhánh lỗi liên kết role dùng repository spy chỉ ở test để đưa ra

@@ -15,6 +15,7 @@ public class AuthController {
     public AuthController(RegistrationService registration) { this.registration = registration; }
 
     @PostMapping("/register")
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.CREATED)
     public ResponseEntity<CustomerAccount> register(@Valid @RequestBody RegisterRequest request) {
         return ResponseEntity.status(201).body(registration.register(request));
     }

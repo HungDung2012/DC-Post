@@ -5,27 +5,26 @@ import jakarta.servlet.http.HttpServletRequest;
 import com.dcpost.customer.common.web.ApiProblems;
 import com.dcpost.customer.integration.common.IntegrationException;
 import com.dcpost.customer.shipment.service.ShipmentCreationException;
-import com.dcpost.customer.shipment.service.ShipmentQueryException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
 
 @RestControllerAdvice
-public class ApiExceptionHandler {
-    @ExceptionHandler(ShipmentQueryException.class)
-    ProblemDetail shipmentQuery(ShipmentQueryException exception, HttpServletRequest request) {
-        var status = exception.code() == ShipmentQueryException.Code.SHIPMENT_NOT_FOUND
-                ? HttpStatus.NOT_FOUND : HttpStatus.BAD_REQUEST;
-        var detail = switch (exception.code()) {
-            case SHIPMENT_NOT_FOUND -> "Không tìm thấy vận đơn";
-            case INVALID_SHIPMENT_QUERY -> "Tham số tìm kiếm hoặc phân trang không hợp lệ";
-            case FILTER_UNAVAILABLE -> "Bộ lọc này chưa khả dụng với dữ liệu tích hợp hiện tại";
-        };
-        return ApiProblems.create(request, status, exception.code().name(), detail);
+public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
+    @ExceptionHandler(BusinessException.class)
+    ProblemDetail businessFailure(BusinessException exception, HttpServletRequest request) {
+        return ApiProblems.create(request, exception.status(), exception.errorCode(), exception.safeDetail());
     }
 
     @ExceptionHandler(ShipmentCreationException.class)
@@ -70,12 +69,13 @@ public class ApiExceptionHandler {
         return ApiProblems.create(request, HttpStatus.CONFLICT, "ACCOUNT_CONFLICT", exception.getMessage());
     }
 
-    @ExceptionHandler(MethodArgumentNotValidException.class)
-    ProblemDetail invalidRequest(MethodArgumentNotValidException exception, HttpServletRequest request) {
+    @Override
+    protected ResponseEntity<Object> handleMethodArgumentNotValid(MethodArgumentNotValidException exception,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
         Map<String, String> errors = new LinkedHashMap<>();
         exception.getBindingResult().getFieldErrors()
                 .forEach(error -> errors.putIfAbsent(error.getField(), error.getDefaultMessage()));
-        return validationProblem(errors, request);
+        return new ResponseEntity<>(validationProblem(errors, ((ServletWebRequest) request).getRequest()), headers, status);
     }
 
     @ExceptionHandler(ConstraintViolationException.class)
@@ -88,7 +88,35 @@ public class ApiExceptionHandler {
 
     private ProblemDetail validationProblem(Map<String, String> errors, HttpServletRequest request) {
         var problem = ApiProblems.create(request, HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", "Dữ liệu không hợp lệ");
-        problem.setProperty("errors", errors);
+        problem.setProperty("fieldErrors", errors);
         return problem;
+    }
+
+    @Override
+    protected ResponseEntity<Object> handleExceptionInternal(Exception exception, Object body,
+            HttpHeaders headers, HttpStatusCode statusCode, WebRequest request) {
+        var status = HttpStatus.valueOf(statusCode.value());
+        var code = switch (status) {
+            case BAD_REQUEST -> "INVALID_REQUEST";
+            case NOT_FOUND -> "RESOURCE_NOT_FOUND";
+            case METHOD_NOT_ALLOWED -> "METHOD_NOT_ALLOWED";
+            case UNSUPPORTED_MEDIA_TYPE -> "UNSUPPORTED_MEDIA_TYPE";
+            case NOT_ACCEPTABLE -> "NOT_ACCEPTABLE";
+            default -> status.is5xxServerError() ? "INTERNAL_ERROR" : "REQUEST_REJECTED";
+        };
+        var detail = status.is5xxServerError() ? "Chưa thể xử lý yêu cầu. Vui lòng thử lại sau"
+                : "Định dạng hoặc phương thức yêu cầu không được hỗ trợ";
+        return new ResponseEntity<>(ApiProblems.create(((ServletWebRequest) request).getRequest(), status, code, detail), headers, status);
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    ProblemDetail forbidden(HttpServletRequest request) {
+        return ApiProblems.create(request, HttpStatus.FORBIDDEN, "FORBIDDEN", "Yêu cầu không được phép");
+    }
+
+    @ExceptionHandler(Exception.class)
+    ProblemDetail unexpectedFailure(HttpServletRequest request) {
+        return ApiProblems.create(request, HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR",
+                "Chưa thể xử lý yêu cầu. Vui lòng thử lại sau");
     }
 }

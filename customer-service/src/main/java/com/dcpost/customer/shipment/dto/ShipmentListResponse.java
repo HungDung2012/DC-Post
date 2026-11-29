@@ -1,14 +1,15 @@
 package com.dcpost.customer.shipment.dto;
 
 import com.dcpost.customer.shipment.entity.Shipment;
+import com.dcpost.customer.common.dto.PageResponse;
 import com.dcpost.customer.shipment.model.*;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
-public record ShipmentListResponse(List<Summary> content, int page, int size, long totalElements,
-        int totalPages, Capabilities capabilities) {
-    public ShipmentListResponse { content = List.copyOf(content); }
+public record ShipmentListResponse(List<Summary> items, int page, int size, long totalElements,
+        int totalPages, Capabilities capabilities) implements PageResponse<ShipmentListResponse.Summary> {
+    public ShipmentListResponse { items = List.copyOf(items); }
     public record Capabilities(boolean paymentMethodFilter, boolean paymentStatusFilter, boolean shippingStatusFilter) {}
     public record Summary(Long shipmentId, String trackingCode, String recipientName, String recipientPhone,
             BigDecimal shippingFee, PaymentMethod paymentMethod, PickupMethod pickupMethod,

@@ -94,9 +94,9 @@ class ShipmentOwnershipIT {
     @Test void Test_list_001() throws Exception {
         mvc.perform(get("/api/v1/customer/shipments").header("Authorization", bearer()))
                 .andExpect(status().isOk()).andExpect(jsonPath("totalElements").value(2))
-                .andExpect(jsonPath("content.length()").value(2))
-                .andExpect(jsonPath("content[0].shipmentId").value(vnpayId))
-                .andExpect(jsonPath("content[1].shipmentId").value(cashId));
+                .andExpect(jsonPath("items.length()").value(2))
+                .andExpect(jsonPath("items[0].shipmentId").value(vnpayId))
+                .andExpect(jsonPath("items[1].shipmentId").value(cashId));
         verifyNoInteractions(shipping);
     }
 
@@ -113,7 +113,7 @@ class ShipmentOwnershipIT {
     @Test void Test_list_002() throws Exception {
         mvc.perform(get("/api/v1/customer/shipments").param("q", "Alice").header("Authorization", bearer()))
                 .andExpect(status().isOk()).andExpect(jsonPath("totalElements").value(1))
-                .andExpect(jsonPath("content[0].shipmentId").value(cashId));
+                .andExpect(jsonPath("items[0].shipmentId").value(cashId));
         verifyNoInteractions(shipping);
     }
 
@@ -121,9 +121,9 @@ class ShipmentOwnershipIT {
     @Test void Test_list_003() throws Exception {
         mvc.perform(get("/api/v1/customer/shipments").param("size", "1").param("page", "0").header("Authorization", bearer()))
                 .andExpect(status().isOk()).andExpect(jsonPath("totalElements").value(2))
-                .andExpect(jsonPath("totalPages").value(2)).andExpect(jsonPath("content[0].shipmentId").value(vnpayId));
+                .andExpect(jsonPath("totalPages").value(2)).andExpect(jsonPath("items[0].shipmentId").value(vnpayId));
         mvc.perform(get("/api/v1/customer/shipments").param("size", "1").param("page", "1").header("Authorization", bearer()))
-                .andExpect(status().isOk()).andExpect(jsonPath("content[0].shipmentId").value(cashId));
+                .andExpect(status().isOk()).andExpect(jsonPath("items[0].shipmentId").value(cashId));
     }
 
     /** Online creation ignores caller-supplied ownership and actor metadata in favor of the principal. */
@@ -199,9 +199,9 @@ class ShipmentOwnershipIT {
     @Test void Test_list_004() throws Exception {
         mvc.perform(get("/api/v1/customer/shipments").param("q", "%_").header("Authorization", bearer()))
                 .andExpect(status().isOk()).andExpect(jsonPath("totalElements").value(1))
-                .andExpect(jsonPath("content[0].shipmentId").value(vnpayId));
+                .andExpect(jsonPath("items[0].shipmentId").value(vnpayId));
         mvc.perform(get("/api/v1/customer/shipments").param("q", code(cashId)).header("Authorization", bearer()))
-                .andExpect(status().isOk()).andExpect(jsonPath("content[0].shipmentId").value(cashId))
+                .andExpect(status().isOk()).andExpect(jsonPath("items[0].shipmentId").value(cashId))
                 .andExpect(jsonPath("totalElements").value(1));
         mvc.perform(get("/api/v1/customer/shipments").param("q", "0911111111").header("Authorization", bearer()))
                 .andExpect(status().isOk()).andExpect(jsonPath("totalElements").value(2));
@@ -214,14 +214,14 @@ class ShipmentOwnershipIT {
                         .param("createdFrom", "2026-11-24T00:00:00Z").param("createdBefore", "2026-11-25T00:00:00Z")
                         .header("Authorization", bearer()))
                 .andExpect(status().isOk()).andExpect(jsonPath("totalElements").value(1))
-                .andExpect(jsonPath("content[0].shipmentId").value(cashId))
+                .andExpect(jsonPath("items[0].shipmentId").value(cashId))
                 .andExpect(jsonPath("capabilities.paymentMethodFilter").value(true))
                 .andExpect(jsonPath("capabilities.shippingStatusFilter").value(false))
                 .andExpect(jsonPath("capabilities.paymentStatusFilter").value(false));
         mvc.perform(get("/api/v1/customer/shipments").param("syncStatus", "WAITING_PAYMENT")
                         .header("Authorization", bearer()))
                 .andExpect(status().isOk()).andExpect(jsonPath("totalElements").value(1))
-                .andExpect(jsonPath("content[0].shipmentId").value(vnpayId));
+                .andExpect(jsonPath("items[0].shipmentId").value(vnpayId));
         mvc.perform(get("/api/v1/customer/shipments").param("createdBefore", "2026-11-24T00:00:00Z")
                         .header("Authorization", bearer()))
                 .andExpect(status().isOk()).andExpect(jsonPath("totalElements").value(0));
@@ -254,6 +254,6 @@ class ShipmentOwnershipIT {
         mvc.perform(get("/api/v1/customer/shipments").param("customerId", Long.toString(other.account().id()))
                         .header("Authorization", bearer()))
                 .andExpect(status().isOk()).andExpect(jsonPath("totalElements").value(2))
-                .andExpect(jsonPath("content[0].shipmentId").value(vnpayId));
+                .andExpect(jsonPath("items[0].shipmentId").value(vnpayId));
     }
 }
