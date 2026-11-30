@@ -1,12 +1,62 @@
-# Ánh xạ ERD với bản Admin V2
+# THIẾT KẾ CƠ SỞ DỮ LIỆU – PHÂN HỆ ADMIN
 
-Giữ các bảng users, roles, user_roles, orders, order_statuses, order_items, order_status_history, shipments, shipment_statuses, shipment_items, shipment_tracking_events, warehouses, warehouse_staff, inventory, inventory_transactions, products, payments, refunds. Bổ sung shops và shippers cho hồ sơ nghiệp vụ. `orders.customer_id` dùng thay cho `custom_id` trong hình ERD. `changed_at`, `scanned_at`, `created_at` dùng thời gian timestamptz, không dùng decimal hoặc date thuần vì cần truy vết giờ phút.
+## 1. Tổng quan
 
-- users: thêm status, updated_at; email unique; phone unique khi khác rỗng.
-- shops/shippers: user_id tham chiếu users, hồ sơ 1-1; trạng thái lấy từ users. shipments.shipper_id tham chiếu users.user_id (không phải shippers.shipper_id).
-- warehouses: bổ sung phone, area, status và mốc thời gian.
-- orders: bổ sung tên, điện thoại, địa chỉ người gửi/nhận, khu vực, hàng hóa, khối lượng, ghi chú để tiếp nhận vận đơn và lọc báo cáo. Một orders có tối đa một shipments trong bản này (unique order_id), phù hợp vận đơn đơn kiện; cần chỉnh nếu nhóm yêu cầu tách nhiều kiện.
-- history và tracking events lưu ghi chú, người cập nhật, trạng thái; update trạng thái trong transaction.
-- Các bảng thanh toán, hoàn tiền và tồn kho được giữ làm nền tích hợp, chưa có module quản trị đầy đủ tương ứng.
+Cơ sở dữ liệu của phân hệ Admin được xây dựng trên PostgreSQL, dựa trên mô hình ERD của hệ thống quản lý vận đơn DC Post.
 
-Các bổ sung là quyết định triển khai để đáp ứng yêu cầu PDF; cần thống nhất với nhóm trước khi tích hợp database chung.
+Thiết kế đảm bảo tính toàn vẹn dữ liệu, quản lý các mối quan hệ giữa các thực thể và hỗ trợ tích hợp với các phân hệ khác trong hệ thống.
+
+## 2. Phân nhóm dữ liệu
+
+| Nhóm nghiệp vụ | Các bảng |
+|---|---|
+| Người dùng và phân quyền | users, roles, user_roles |
+| Cửa hàng và nhân viên giao hàng | shops, shippers |
+| Quản lý vận đơn | orders, order_items, order_statuses, order_status_history |
+| Quản lý vận chuyển | shipments, shipment_items, shipment_statuses, shipment_tracking_events |
+| Quản lý kho | warehouses, warehouse_staff, inventory, inventory_transactions |
+| Quản lý sản phẩm | products |
+| Thanh toán | payments, refunds |
+
+## 3. Thiết kế và ràng buộc dữ liệu
+
+### Người dùng và phân quyền
+
+- Email không được trùng lặp.
+- Số điện thoại phải duy nhất nếu được cung cấp.
+- Hỗ trợ quản lý trạng thái và thời gian cập nhật tài khoản.
+- Người dùng có thể được gán nhiều vai trò.
+
+### Shop và Shipper
+
+- Hồ sơ Shop và Shipper liên kết với bảng `users` thông qua `user_id`.
+- Mỗi hồ sơ có quan hệ một – một với tài khoản tương ứng.
+- Trạng thái hoạt động được quản lý thông qua tài khoản người dùng.
+
+### Kho hàng
+
+- Quản lý thông tin kho, số điện thoại, khu vực và trạng thái hoạt động.
+- Lưu trữ thời gian tạo và cập nhật dữ liệu.
+
+### Vận đơn và vận chuyển
+
+- Sử dụng `customer_id` để xác định khách hàng của vận đơn.
+- Lưu trữ thông tin người gửi, người nhận, địa chỉ, hàng hóa, khối lượng và ghi chú.
+- Mỗi vận đơn liên kết với tối đa một bản ghi vận chuyển trong phạm vi triển khai hiện tại.
+- `shipments.shipper_id` tham chiếu đến `users.user_id`.
+
+### Lịch sử trạng thái
+
+- Lưu trữ trạng thái, thời gian, người cập nhật và ghi chú.
+- Sử dụng kiểu dữ liệu `timestamptz` cho các trường thời gian cần truy vết.
+- Thực hiện cập nhật trạng thái và ghi lịch sử trong cùng một transaction nhằm đảm bảo tính nhất quán dữ liệu.
+
+## 4. Phạm vi triển khai
+
+Phân hệ Admin tập trung vào quản lý tài khoản, Shop, Shipper, kho hàng, vận đơn, điều phối và thống kê.
+
+Các bảng liên quan đến thanh toán, hoàn tiền và tồn kho được xây dựng làm nền tảng cho việc tích hợp và phát triển các phân hệ tương ứng.
+
+## 5. Tích hợp hệ thống
+
+Các thay đổi về cấu trúc bảng, khóa chính, khóa ngoại và quan hệ giữa các thực thể cần được thống nhất giữa các thành viên trước khi tích hợp vào cơ sở dữ liệu chung của hệ thống DC Post.
