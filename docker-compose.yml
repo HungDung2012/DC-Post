@@ -1,0 +1,21 @@
+services:
+  db:
+    image: postgres:16
+    container_name: shipment_admin_v2_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: shipment_admin_v2
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - shipment_v2_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d shipment_admin_v2"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  shipment_v2_pgdata:
