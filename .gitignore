@@ -11,3 +11,4 @@
 .vscode/
 *.iml
 .DS_Store
+.docs/

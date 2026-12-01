@@ -1,6 +1,6 @@
 # Customer API v1
 
-Cập nhật Task 22, 29/11/2026. Base URL development: `http://localhost:18080`.
+Cập nhật Task 23, 29/11/2026. Base URL development: `http://localhost:18080`.
 Tài liệu này mô tả API đã triển khai do Customer Backend sở hữu. Không định nghĩa
 API Contract cho backend Go, Pricing, Warehouse hoặc nghiệp vụ vận chuyển.
 
@@ -27,9 +27,10 @@ API Contract cho backend Go, Pricing, Warehouse hoặc nghiệp vụ vận chuy�
 | internal | POST | `/api/v1/internal/shipments/{id}/cash-confirmations` | 200, CashConfirmationResponse | X-API-Key, CASH_PAYMENT_CONFIRM |
 | customer | GET | `/api/v1/customer/payments` | 200, trang giao dịch | Bearer |
 | customer | GET | `/api/v1/customer/payments/{id}` | 200, PaymentSummary | Bearer |
+| customer | POST | `/api/v1/customer/shipments/{id}/cancellations` | 200, CancellationResponse | Bearer + Idempotency-Key |
 
-Hiện có 17 path, 19 operation. Không có API sửa/xóa vận đơn. API lịch sử refund,
-hủy, tra cứu công khai, dashboard, báo phí và danh sách bưu cục cho Frontend còn
+Hiện có 18 path, 20 operation. Không có API sửa/xóa vận đơn. API lịch sử refund,
+tra cứu công khai, dashboard, báo phí và danh sách bưu cục cho Frontend còn
 ở các task sau; chưa xuất bản các endpoint này trong OpenAPI.
 
 ## Xác nhận CASH và lịch sử thanh toán
@@ -71,6 +72,51 @@ người gửi/nhận, merchant, metadata provider hoặc lịch scheduler. Deta
 thuộc khách khác hoặc đơn guest cùng trả 404 PAYMENT_NOT_FOUND.
 GET không cập nhật trạng thái; sau Return frontend phải đọc kết quả đã lưu qua
 API này. Shipping lỗi không đổi PAID; trạng thái xử lý vận đơn hiển thị riêng.
+
+## Hủy vận đơn
+
+POST cancellations yêu cầu Bearer và `Idempotency-Key` (1–128 ký tự ASCII không
+khoảng trắng). Body: `{"reason":"Không còn nhu cầu gửi"}`, reason không rỗng,
+tối đa 500 ký tự. Không nhận actor/customer ID từ body. Đơn thiếu, thuộc người
+khác hoặc guest cùng trả 404 SHIPMENT_NOT_FOUND. ID người thực hiện phải nằm
+trong miền INT tạm thời của schema, không cắt số khi chuyển từ user ID BIGINT.
+
+Phản hồi HTTP 200 gồm shipmentId, cancellationStatus, cancellationSource,
+syncStatus, reason và cancelledAt. HTTP 200 nghĩa là yêu cầu đã được xử lý tại
+Customer; chỉ cancellationStatus=CONFIRMED mới được hiển thị đã hủy.
+
+- Chỉ WAITING_PAYMENT/PENDING chưa từng claim (attempt_count=0 và started_at=null)
+  mới được hủy LOCAL. Khóa shipment, ghi CONFIRMED và sync CANCELLED nguyên tử.
+- Đã SYNCED: lưu REQUESTED; trước HTTP lưu UNKNOWN và lease trong transaction
+  riêng. Chỉ response xác nhận mới CONFIRMED/EXTERNAL. Từ chối trả REJECTED và
+  giữ thực tế đồng bộ; không giả trạng thái vận chuyển hoặc tạo refund.
+- Đã từng claim hoặc đang PROCESSING/UNKNOWN: giữ REQUESTED, chặn gửi mới và
+  tra cứu submission. FOUND mới mở lần gửi cancel đầu tiên. NOT_FOUND/UNSUPPORTED
+  không chứng minh một request đang bay chưa tới nơi, nên không hủy LOCAL.
+- Timeout, response không hợp lệ hoặc restart sau claim giữ UNKNOWN và đối soát
+  kết quả hủy; không tự gửi lại lệnh cancel. Kết quả worker cũ không ghi đè lease mới.
+
+Một vận đơn lưu một yêu cầu hủy trong các trường hiện có. Cùng key/reason trả
+trạng thái mới nhất của yêu cầu, không gửi lệnh trùng; key hoặc reason khác trả
+409 CANCELLATION_CONFLICT. Không ghi đè lý do/key cũ sau từ chối hoặc hoàn tất.
+Các trường request/reason được giữ nguyên, không trim ngầm để thay đổi identity.
+
+Scheduler đọc REQUESTED/UNKNOWN đến hạn trong shipments; không có bảng tác vụ mới.
+`CANCELLATION_RECONCILIATION_ENABLED` bật/tắt độc lập với đồng bộ đơn; batch mặc
+định 10 (1–100), interval/initial delay mặc định 60 giây. Lease dùng
+SHIPMENT_SYNC_PROCESSING_TIMEOUT (hiện 2 phút, lớn hơn tổng timeout HTTP); kết quả
+chưa rõ hẹn lại theo SHIPMENT_SYNC_RECONCILIATION_DELAY (hiện 1 phút).
+
+Interface `findCancellation` mặc định UNSUPPORTED vì chưa có contract Go chính
+thức. HTTP adapter hiện không tự tạo endpoint query hủy; khi thiếu capability này,
+UNKNOWN tiếp tục hiển thị đang xử lý. Cần nhóm cung cấp tra cứu authoritative
+theo tracking code và key trước khi tích hợp thật. NOT_FOUND submission không
+được dùng thay kết quả hủy. Khóa phía ngoài ổn định theo tracking code và request
+key; protocol `/dev/` chỉ phục vụ development, chưa chứng minh Shipping thật.
+
+Callback PAID và hủy cùng khóa shipment; PAID được giữ, đơn đã hủy không được mở
+đồng bộ lại. REJECTED cho phép tiếp tục đồng bộ khi đủ điều kiện, vẫn kiểm tra PAID
+với VNPAY. Việc tạo/đối soát refund thuộc Task 24, chưa thực hiện tại checkpoint này.
 
 ## Quy ước HTTP và bảo mật
 
@@ -291,6 +337,6 @@ SQL, token, cookie, credential hoặc nguyên response dependency. Không đổi
 - Nhóm và security scheme mô tả Bearer, API key, cookie/CSRF; không có giá trị key/token thật.
 - OPENAPI_ENABLED=false tắt công bố spec/UI khi cần cấu hình triển khai.
 
-Kiểm thử ErrorResponseIT gọi spec thật, xác minh 17 path hiện có, nhóm, security,
+Kiểm thử ErrorResponseIT gọi spec thật, xác minh 18 path hiện có, nhóm, security,
 response 201, schema items/fieldErrors và không lộ principal/credential. Toàn bộ test,
 mock và fixture ở test/, không thêm endpoint kiểm thử vào ứng dụng.

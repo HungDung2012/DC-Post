@@ -1,11 +1,12 @@
 # Điều kiện sẵn sàng tích hợp Customer
 
-Cập nhật 29/11/2026 sau Task 22. Chỉ Customer; không xác lập API Contract cho Go.
+Cập nhật 29/11/2026 sau Task 23. Chỉ Customer; không xác lập API Contract cho Go.
 
 | Dependency | Bằng chứng hiện có | Còn thiếu trước tích hợp thật |
 |---|---|---|
-| MySQL/Java cục bộ | V3, IPN/query/payment attempt, CASH và lịch sử theo ownership; không Docker | Hủy/refund thuộc Tasks 23–24; database test tách development |
+| MySQL/Java cục bộ | V3, thanh toán/lịch sử, hủy local/external và lease đối soát; không Docker | Refund thuộc Task 24; database test tách development |
 | Shipping | Interface, HTTP adapter theo protocol development; mock chỉ trong test/ | Contract tiếp nhận, xác thực, idempotency, tra cứu theo ref, hủy/đối soát, status và PII allowlist được nhóm xác nhận |
+| Cancellation lookup | Interface mặc định UNSUPPORTED, giữ UNKNOWN và không resend; tests xác minh bằng mock trong test/ | Chưa có HTTP contract query hủy authoritative; không dùng submission NOT_FOUND suy diễn đã hủy, chưa xác minh Shipping thật |
 | Pricing | Tích hợp abstraction và test protocol development | Contract địa chỉ, đơn vị, xác minh lại phí, semantics lỗi |
 | Warehouse | Abstraction/list/validation development | Contract và kiểu ID thật; hiện INT tạm theo chủ dự án, chưa được nhóm xác nhận |
 | Internal Customer/CASH | API xác nhận, service principal/quyền riêng, khóa shipment và biên nhận scoped service; xem customer-api.md | Nhóm thống nhất nguồn actor ID, key, mapping biên nhận và báo thu tiền thật; CUSTOMER JWT không thay service key |

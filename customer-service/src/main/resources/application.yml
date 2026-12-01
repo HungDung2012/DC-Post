@@ -32,6 +32,11 @@ springdoc:
     enabled: ${OPENAPI_ENABLED:true}
 customer:
   shipment:
+    cancellation:
+      enabled: ${CANCELLATION_RECONCILIATION_ENABLED:true}
+      batch-size: ${CANCELLATION_RECONCILIATION_BATCH_SIZE:10}
+      interval-ms: ${CANCELLATION_RECONCILIATION_INTERVAL_MS:60000}
+      initial-delay-ms: ${CANCELLATION_RECONCILIATION_INITIAL_DELAY_MS:60000}
     sync:
       enabled: ${SHIPMENT_SYNC_ENABLED:true}
       batch-size: ${SHIPMENT_SYNC_BATCH_SIZE:10}

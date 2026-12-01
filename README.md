@@ -9,7 +9,12 @@ Phân hệ Customer của hệ thống quản lý vận đơn Microservices. Đ�
 
 Đã triển khai Backend đăng ký, đăng nhập, refresh/logout, bảo mật HTTP, hồ sơ và đổi
 mật khẩu (Tasks 01–09). Access token có hạn 24 giờ; refresh có hạn 7 ngày.
-Frontend hiện là trang khởi tạo, chưa có giao diện nghiệp vụ. Tasks 11–12 đã có schema
+Frontend `customer-web/` đã có giao diện Customer từ v0: xác thực, hồ sơ, tạo/list/detail
+vận đơn, thanh toán/VNPay result, dashboard cục bộ và lịch sử hoàn tiền chỉ đọc.
+API báo phí, dashboard và refund history được bổ sung trong phạm vi Customer.
+Kiểm thử trình duyệt và tích hợp thực tế còn chờ môi trường Backend hoạt động;
+xem [checkpoint Frontend](docs/verification/2026-12-01-customer-frontend-checkpoint.md).
+Tasks 11–12 đã có schema
 shipments/shipment_items, snapshot và dịch vụ tạo đơn chống trùng, xác minh lại phí.
 Task 13 đã có [API nội bộ tạo đơn tại quầy](docs/references/customer-counter-api.md)
 với xác thực service và quyền riêng. Task 14 đã có [API Customer tạo/list/detail](docs/references/customer-shipment-api.md),
@@ -18,7 +23,8 @@ giới hạn quyền sở hữu và giữ snapshot khi Shipping lỗi. Task 15 �
 và chặn VNPAY khi chưa có dữ liệu thanh toán xác minh. Task 16 đã có phục hồi sau
 restart, đối soát UNKNOWN và retry có backoff khi đủ bằng chứng an toàn. Thanh toán có tạo attempt, IPN và query tại Tasks 20–21.
 Task 22 đã có xác nhận CASH qua service có quyền và lịch sử thanh toán theo quyền
-sở hữu, chống thu trùng; không thêm bảng. Hủy/hoàn tiền còn ở Tasks 23–24.
+sở hữu, chống thu trùng; không thêm bảng. Task 23 đã có hủy local/external, giữ
+trạng thái đang xử lý khi chưa rõ và scheduler đối soát; hoàn tiền thuộc Task 24.
 Task 17 chuẩn hóa [Customer API và error contract](docs/customer-api.md): phân trang
 dùng `items`, validation dùng `fieldErrors`, Problem Details có correlation ID.
 Swagger tại `/swagger-ui/index.html` có năm nhóm auth/customer/internal/public/payments;
@@ -27,13 +33,12 @@ Task 10 đã có Interface/HTTP Adapter và mock
 server độc lập; giao thức mô phỏng chưa phải API Contract Go chính thức.
 Xem [bằng chứng checkpoint](docs/verification/2026-11-24-identity-checkpoint.md)
 và [cách gọi API xác thực](docs/references/customer-auth-api.md).
-Checkpoint mới nhất: [CASH và lịch sử thanh toán](docs/verification/2026-11-29-cash-payment-checkpoint.md).
+Checkpoint mới nhất: [Hủy vận đơn an toàn](docs/verification/2026-11-29-cancellation-checkpoint.md).
 
 ## Yêu cầu môi trường
 
 - JDK 21 LTS, Maven 3.9, Node >=22.12, npm và MySQL 8.4 cài trực tiếp.
 - Development và kiểm thử không cần Docker. Theo yêu cầu ngày 24/11/2026,
-  không chạy Docker trên máy hiện tại do giới hạn bộ nhớ.
 - Xem [phiên bản đã xác minh](docs/references/toolchain.md).
 
 Với môi trường Windows hiện tại, chọn JDK 21 chỉ cho terminal:
@@ -89,6 +94,15 @@ Mở terminal khác cho Frontend:
 ```powershell
 npm.cmd --prefix customer-web run dev
 ```
+
+Frontend mặc định gọi `http://localhost:18080`. Nếu cần đổi URL, sao chép
+`customer-web/.env.example` thành `customer-web/.env.local`, sửa `VITE_API_BASE_URL`
+và khởi động lại Vite (build lại nếu chạy preview). Vite không tự đọc `.env` ở root.
+Chỉ đặt cấu hình công khai trong biến `VITE_*`.
+
+Checklist nghiệm thu: [kiểm thử Frontend thủ công](test/frontend/manual/customer-frontend-checklist.md).
+Bưu cục/DROP_OFF, public tracking và chỉ số Shipping chờ source/contract bên liên quan;
+giao diện hiển thị chưa khả dụng. Chưa triển khai worker tự hoàn tiền hoặc cổng thanh toán mới.
 
 Frontend: http://localhost:5173. Backend: http://localhost:18080 (SERVER_PORT trong .env).
 Database development: `localhost:3306/customer_dev`.

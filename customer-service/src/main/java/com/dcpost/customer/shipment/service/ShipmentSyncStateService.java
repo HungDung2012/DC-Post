@@ -127,7 +127,8 @@ public class ShipmentSyncStateService {
     }
 
     private boolean retryEligible(com.dcpost.customer.shipment.entity.Shipment shipment) {
-        return (shipment.getPaymentMethod() == PaymentMethod.CASH || shipments.hasPaidVnPay(shipment.getId())) && shipment.getCancellationStatus() == CancellationStatus.NONE
+        return (shipment.getPaymentMethod() == PaymentMethod.CASH || shipments.hasPaidVnPay(shipment.getId()))
+                && (shipment.getCancellationStatus() == CancellationStatus.NONE || shipment.getCancellationStatus() == CancellationStatus.REJECTED)
                 && shipment.getCancelledAt() == null;
     }
 }

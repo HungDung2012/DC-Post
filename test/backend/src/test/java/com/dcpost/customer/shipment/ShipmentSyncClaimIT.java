@@ -129,10 +129,10 @@ class ShipmentSyncClaimIT {
         verifyNoInteractions(shipping);
     }
 
-    /** Cancellation and cancellation requests always exclude a shipment from a new claim. */
+    /** Pending/unknown/confirmed cancellation excludes new claims; definitive rejection may resume at Task 23. */
     @Test void Test_sync_003() {
         long id = seed(PaymentMethod.CASH, PickupMethod.HOME_PICKUP);
-        for (var cancellation : List.of("REQUESTED", "UNKNOWN", "CONFIRMED", "REJECTED")) {
+        for (var cancellation : List.of("REQUESTED", "UNKNOWN", "CONFIRMED")) {
             jdbc.update("UPDATE shipments SET cancellation_status=? WHERE shipment_id=?", cancellation, id);
             sync.sync(id);
             assertThat(status(id)).isEqualTo("PENDING");

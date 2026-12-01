@@ -138,10 +138,38 @@ public class Shipment {
 
     public void enablePaidSync(Instant now) {
         if (paymentMethod == PaymentMethod.VNPAY && syncStatus == SyncStatus.WAITING_PAYMENT
-                && cancellationStatus == CancellationStatus.NONE && cancelledAt == null) {
+                && (cancellationStatus == CancellationStatus.NONE || cancellationStatus == CancellationStatus.REJECTED) && cancelledAt == null) {
             syncStatus = SyncStatus.PENDING;
             syncNextAttemptAt = now;
         }
+    }
+
+    public void requestCancellation(String key,String reason,Instant now) {
+        cancellationRequestKey=key;cancelReason=reason;cancellationStatus=CancellationStatus.REQUESTED;
+        cancellationNextCheckAt=now;
+    }
+
+    public void claimCancellation(boolean sending,Instant leaseUntil) {
+        if(sending) cancellationStatus=CancellationStatus.UNKNOWN;
+        cancellationNextCheckAt=leaseUntil;
+    }
+
+    public void confirmCancellation(CancellationSource source,int actor,Instant now) {
+        cancellationStatus=CancellationStatus.CONFIRMED;cancellationSource=source;
+        cancelledBy=actor;cancelledAt=now;cancellationNextCheckAt=null;
+        syncStatus=SyncStatus.CANCELLED;syncNextAttemptAt=null;
+    }
+
+    public void rejectCancellation(Instant now) {
+        cancellationStatus=CancellationStatus.REJECTED;cancellationNextCheckAt=null;
+        enablePaidSync(now);
+    }
+
+    public void deferCancellation(Instant nextCheck) { cancellationNextCheckAt=nextCheck; }
+
+    public void acceptSubmissionForCancellation(Instant now) {
+        syncStatus=SyncStatus.SYNCED;syncNextAttemptAt=null;syncLastErrorCode=null;
+        cancellationNextCheckAt=now;
     }
 
     public void addItem(String name, String category, int quantity, BigDecimal declaredValue, String note) {

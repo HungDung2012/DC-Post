@@ -16,8 +16,17 @@ import org.springframework.web.bind.annotation.*;
 public class ShipmentController {
     private final ShipmentCreationService creation;
     private final ShipmentQueryService queries;
-    public ShipmentController(ShipmentCreationService creation, ShipmentQueryService queries) {
-        this.creation = creation; this.queries = queries;
+    private final ShipmentCancellationService cancellations;
+    public ShipmentController(ShipmentCreationService creation, ShipmentQueryService queries,ShipmentCancellationService cancellations) {
+        this.creation = creation; this.queries = queries;this.cancellations=cancellations;
+    }
+
+    @PostMapping("/{id}/cancellations")
+    @io.swagger.v3.oas.annotations.Operation(summary="Request cancellation of the customer's shipment",
+            description="Only never-claimed submissions may be cancelled locally. Unknown external results remain processing; no refund is issued before confirmation.")
+    public CancellationResponse cancel(@Parameter(hidden=true) @AuthenticationPrincipal CustomerPrincipal principal,
+            @PathVariable long id,@RequestHeader("Idempotency-Key") String key,@Valid @RequestBody CancelShipmentRequest request) {
+        return cancellations.cancel(principal.userId(),id,key,request);
     }
 
     @PostMapping

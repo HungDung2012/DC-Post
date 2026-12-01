@@ -6,5 +6,9 @@ public interface ShippingClient {
     SubmissionResult submit(ShipmentSubmission submission, String requestKey);
     SubmissionLookup findSubmission(String trackingCode);
     CancellationResult cancel(String trackingCode, String requestKey, String reason);
+    /** No cancellation query contract is agreed yet. Never infer cancellation from a submission lookup. */
+    default CancellationLookup findCancellation(String trackingCode,String requestKey) {
+        return new CancellationLookup(CancellationLookup.Status.UNSUPPORTED);
+    }
     ShipmentTracking getTracking(String trackingCode);
 }

@@ -1,6 +1,6 @@
 # Đồng bộ vận đơn bằng MySQL scheduler
 
-Cập nhật Task 21, 29/11/2026. Chỉ dùng các trường sẵn có trên shipments, không có
+Cập nhật Task 23, 29/11/2026. Chỉ dùng các trường sẵn có trên shipments, không có
 integration_tasks, bảng hàng đợi hoặc migration mới. Chạy trong tiến trình Java
 Spring Boot, không cần Docker hay worker riêng.
 
@@ -89,6 +89,24 @@ WAITING_PAYMENT sang PENDING chưa đủ khi claim còn giới hạn CASH. Cần
 VNPAY đã PAID gửi một lần, chưa PAID không gửi và PAID sau hủy không gửi. Kết quả
 tài chính PAID không bị biến thành FAILED khi Shipping lỗi; UI hiển thị đang xử lý
 theo thiết kế đã duyệt. CASH không cần xác nhận đã thu trước khi đồng bộ.
+
+## Tương tác với hủy (Task 23)
+
+REQUESTED/UNKNOWN/CONFIRMED chặn candidate và claim gửi mới; cancelled_at khác null
+luôn chặn. REJECTED là từ chối hủy đã xác định, được tiếp tục khi các điều kiện
+sync/payment khác đáp ứng. Không chuyển đơn đã SYNCED về PENDING để gửi lại.
+Callback PAID chỉ mở đồng bộ từ WAITING_PAYMENT khi cancellation NONE/REJECTED.
+
+Hủy local khóa cùng hàng shipment và chỉ được xác nhận khi chưa từng claim.
+Nếu claim đã thắng, hủy giữ REQUESTED và tra cứu submission; FOUND mới gửi lệnh
+hủy lần đầu, NOT_FOUND không đủ để hủy local. Confirmation chuyển sync CANCELLED,
+nên finish của claim cũ không thể ghi đè. Đối soát submission là thao tác đọc;
+không tạo lần gửi mới trong lúc đang có yêu cầu hủy.
+
+Cancellation scheduler dùng cancellation_next_check_at làm lease/lịch kiểm tra,
+commit trước HTTP, kiểm tra lại lease khi áp kết quả. UNKNOWN chỉ query, không
+resend cancel. Adapter chưa có contract lookup hủy mặc định UNSUPPORTED; giữ đang
+xử lý và chờ mapping được nhóm xác nhận. Chi tiết trong ../customer-api.md.
 
 ## Cấu hình development
 

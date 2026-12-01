@@ -14,6 +14,12 @@ import org.springframework.data.jpa.repository.Lock;
 import jakarta.persistence.LockModeType;
 
 public interface ShipmentRepository extends JpaRepository<Shipment, Long>, JpaSpecificationExecutor<Shipment> {
+    @Query(value="""
+        SELECT shipment_id FROM shipments WHERE cancellation_status IN ('REQUESTED','UNKNOWN')
+          AND (cancellation_next_check_at IS NULL OR cancellation_next_check_at<=:now)
+        ORDER BY cancellation_next_check_at,shipment_id LIMIT :limit
+        """,nativeQuery=true)
+    List<Long> findCancellationCandidates(@Param("now") Instant now,@Param("limit") int limit);
     Optional<Shipment> findByCreationRequestScopeAndCreationRequestKey(String scope, String key);
     @EntityGraph(attributePaths = "items")
     Optional<Shipment> findByIdAndCustomerId(long id, long customerId);
@@ -35,7 +41,7 @@ public interface ShipmentRepository extends JpaRepository<Shipment, Long>, JpaSp
         SET sync_status='PROCESSING', sync_started_at=:now,
             sync_attempt_count=sync_attempt_count+1, sync_last_error_code=NULL
         WHERE shipment_id=:id AND sync_status='PENDING' AND (payment_method='CASH' OR (payment_method='VNPAY' AND EXISTS (SELECT 1 FROM payments p WHERE p.shipment_id=shipments.shipment_id AND p.payment_method='VNPAY' AND p.payment_status='PAID')))
-          AND cancellation_status='NONE' AND cancelled_at IS NULL
+          AND cancellation_status IN ('NONE','REJECTED') AND cancelled_at IS NULL
           AND sync_attempt_count < :maxAttempts
           AND (sync_next_attempt_at IS NULL OR sync_next_attempt_at <= :now)
         """, nativeQuery = true)
@@ -45,7 +51,7 @@ public interface ShipmentRepository extends JpaRepository<Shipment, Long>, JpaSp
     @Query(value = """
         UPDATE shipments SET sync_status='BLOCKED', sync_last_error_code='SYNC_ATTEMPTS_EXHAUSTED', sync_next_attempt_at=NULL
         WHERE shipment_id=:id AND sync_status='PENDING' AND (payment_method='CASH' OR (payment_method='VNPAY' AND EXISTS (SELECT 1 FROM payments p WHERE p.shipment_id=shipments.shipment_id AND p.payment_method='VNPAY' AND p.payment_status='PAID')))
-          AND cancellation_status='NONE' AND cancelled_at IS NULL AND sync_attempt_count >= :maxAttempts
+          AND cancellation_status IN ('NONE','REJECTED') AND cancelled_at IS NULL AND sync_attempt_count >= :maxAttempts
           AND (sync_next_attempt_at IS NULL OR sync_next_attempt_at <= :now)
         """, nativeQuery = true)
     int blockExhaustedSync(@Param("id") long id, @Param("now") Instant now, @Param("maxAttempts") int maxAttempts);
@@ -53,7 +59,7 @@ public interface ShipmentRepository extends JpaRepository<Shipment, Long>, JpaSp
     @Query(value = """
         SELECT shipment_id FROM shipments
         WHERE sync_status='PENDING' AND (payment_method='CASH' OR (payment_method='VNPAY' AND EXISTS (SELECT 1 FROM payments p WHERE p.shipment_id=shipments.shipment_id AND p.payment_method='VNPAY' AND p.payment_status='PAID')))
-          AND cancellation_status='NONE' AND cancelled_at IS NULL
+          AND cancellation_status IN ('NONE','REJECTED') AND cancelled_at IS NULL
           AND (sync_next_attempt_at IS NULL OR sync_next_attempt_at <= :now)
         ORDER BY sync_next_attempt_at, shipment_id
         LIMIT :limit

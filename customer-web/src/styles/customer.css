@@ -1,0 +1,326 @@
+:root {
+  --destructive: #dc2626;
+  --secondary: #eff6ff;
+  --secondary-foreground: #1d4ed8;
+  --accent: #f1f5f9;
+  --accent-foreground: #0f172a;
+  --popover: #fff;
+  --popover-foreground: #0f172a;
+}
+button,
+select,
+textarea {
+  font: inherit;
+}
+button:not(:disabled),
+select:not(:disabled) {
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+textarea {
+  resize: vertical;
+}
+select:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid #93c5fd;
+  outline-offset: 3px;
+}
+.customer-content {
+  min-width: 0;
+}
+.customer-content h1 {
+  font-size: clamp(22px, 2.3vw, 28px);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+}
+.customer-content h2 {
+  font-weight: 650;
+}
+.async-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-height: 180px;
+  padding: 28px 20px;
+  text-align: center;
+  color: #64748b;
+  font-size: 12px;
+}
+.async-state svg {
+  color: #94a3b8;
+}
+.async-state small {
+  max-width: 280px;
+  line-height: 1.7;
+}
+.spin {
+  animation: spin 1.5s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border: 1px solid #e2e8f0;
+  border-radius: 999px;
+  color: #64748b;
+  background: #f8fafc;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.status-success {
+  color: #15803d;
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+.status-danger {
+  color: #b91c1c;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+.text-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #2563eb;
+  font-size: inherit;
+  text-decoration: none;
+}
+.text-link:hover {
+  text-decoration: underline;
+}
+.responsive-table {
+  width: 100%;
+  overflow-x: auto;
+}
+.records-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+  text-align: left;
+}
+.records-table th {
+  padding: 13px 12px;
+  color: #64748b;
+  background: #f8fafc;
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.records-table td {
+  padding: 16px 12px;
+  border-bottom: 1px solid #edf1f6;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.records-table tbody tr:hover {
+  background: #fafcff;
+}
+.pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 18px;
+  color: #64748b;
+  font-size: 11px;
+}
+.pagination div {
+  display: flex;
+  gap: 8px;
+}
+.pagination button {
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 6px;
+  background: #fff;
+}
+.detail-dialog {
+  position: fixed;
+  inset: 0;
+  width: min(540px, calc(100% - 32px));
+  max-height: 85vh;
+  margin: auto;
+  padding: 24px;
+  overflow: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  color: #0f172a;
+  background: #fff;
+  box-shadow: 0 24px 80px #0f172a33;
+  font-size: 12px;
+}
+.detail-dialog::backdrop {
+  background: #0f172a66;
+  backdrop-filter: blur(3px);
+}
+.detail-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 22px;
+}
+.detail-dialog h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+}
+.detail-dialog header button {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: #f1f5f9;
+  font-size: 24px;
+}
+.detail-list {
+  margin: 0;
+}
+.detail-list > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  padding: 12px 0;
+  border-bottom: 1px solid #f1f5f9;
+}
+.detail-list dt {
+  color: #64748b;
+}
+.detail-list dd {
+  margin: 0;
+  max-width: 65%;
+  overflow-wrap: anywhere;
+  text-align: right;
+  font-weight: 600;
+}
+.muted-note {
+  margin: 16px 0 0;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.8;
+}
+.inline-error {
+  padding: 12px 24px;
+  color: #b91c1c;
+  background: #fef2f2;
+  font-size: 12px;
+}
+.chart-container {
+  width: 100%;
+  min-width: 0;
+}
+.table-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 15px;
+  color: #64748b;
+  font-size: 11px;
+}
+.table-toolbar select {
+  padding: 6px;
+  border: 1px solid #e2e8f0;
+  border-radius: 5px;
+}
+.result-actions {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}
+.crumb-separator {
+  margin: 0 10px;
+  color: #cbd5e1;
+}
+.account-link {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.account-avatar {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border: 1px solid #dbeafe;
+  border-radius: 50%;
+  color: #1d4ed8;
+  background: #eff6ff;
+  font-size: 10px;
+  font-weight: 700;
+}
+.icon-button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #64748b;
+}
+.icon-button:hover {
+  background: #f1f5f9;
+}
+.not-found {
+  min-height: 70vh;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 20px;
+  text-align: center;
+}
+.financial-mobile { display:none; }
+@media(max-width:600px) {
+  .financial-desktop { display:none; }
+  .financial-mobile { display:flex; flex-direction:column; gap:10px; }
+  .financial-mobile article { border:1px solid #edf0f5; border-radius:8px; padding:14px; font-size:11px; }
+  .financial-mobile header,.financial-mobile footer { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .financial-mobile p { margin:12px 0; color:#64748b; overflow-wrap:anywhere; }
+}
+.not-found h1 {
+  font-size: 26px;
+  font-weight: 700;
+}
+@media (max-width: 640px) {
+  .records-table td,
+  .records-table th {
+    padding: 12px 9px;
+  }
+  .account-link > span:last-child {
+    display: none;
+  }
+  .detail-dialog {
+    padding: 20px;
+  }
+  .result-actions > a,
+  .result-actions > button {
+    flex: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation: none !important;
+    transition: none !important;
+  }
+}
