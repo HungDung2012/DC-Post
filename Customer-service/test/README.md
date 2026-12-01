@@ -9,7 +9,7 @@ Trong PowerShell, chọn JDK 21 cho terminal hiện tại:
 $env:JAVA_HOME = 'C:/Program Files/Java/jdk-21.0.12.1'
 $env:Path = "$env:JAVA_HOME/bin;" + $env:Path
 mvn -version
-mvn -f customer-service/pom.xml clean install
+mvn -f server/pom.xml clean install
 mvn -f test/backend/pom.xml test
 ```
 

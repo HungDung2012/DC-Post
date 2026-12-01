@@ -7,7 +7,7 @@ import zipfile
 
 def main():
     root = Path(__file__).resolve().parents[2]
-    target = root / "customer-service" / "target"
+    target = root / "server" / "target"
     for suffix in ("", "-exec"):
         path = target / f"customer-service-0.1.0-SNAPSHOT{suffix}.jar"
         with zipfile.ZipFile(path) as jar:

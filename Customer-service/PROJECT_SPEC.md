@@ -1389,8 +1389,8 @@ Cơ chế đã thống nhất cho Customer:
 
 ### 19.0. Quy tắc cách ly mã kiểm thử (bắt buộc)
 
-- Toàn bộ mã kiểm thử phải nằm trong thư mục test/ độc lập tại root repository, ngang cấp customer-service/ và customer-web/.
-- Không đặt test trong customer-service/src/test/, customer-service/src/main/, customer-web/src/ hoặc bất kỳ thư mục source code chính nào.
+- Toàn bộ mã kiểm thử phải nằm trong thư mục test/ độc lập tại root repository, ngang cấp server/ và client/.
+- Không đặt test trong server/src/test/, server/src/main/, client/src/ hoặc bất kỳ thư mục source code chính nào.
 - test/backend/ chứa module Maven kiểm thử riêng, có pom.xml riêng, phụ thuộc vào artifact của Customer Backend. JUnit 5, Mockito và các dependency chỉ phục vụ kiểm thử được khai báo tại module này, không khai báo trong pom.xml của ứng dụng chính.
 - Có thể phân chia unit test và integration test bên trong test/backend/. Mọi fixture, mock, stub, fake, test helper, test configuration, test resource, dữ liệu mẫu kiểm thử và script kiểm thử phải nằm trong test/.
 - Không thêm test hook, test-only constructor/method, endpoint dành riêng cho test, cờ bypass, logic phân nhánh theo môi trường test hoặc cấu hình phục vụ riêng cho test vào mã nguồn chính.
@@ -1501,8 +1501,8 @@ Không tuyên bố hoàn thành chức năng khi chưa thực hiện verificatio
 
 Cấu trúc repository đề xuất:
 
-- customer-web/
-- customer-service/
+- client/
+- server/
 - test/
 - test/backend/
 - docs/
@@ -1515,9 +1515,9 @@ Cấu trúc repository đề xuất:
 - .env.example
 - .gitignore
 
-customer-web chứa React Frontend.
+client chứa React Frontend.
 
-customer-service chứa Spring Boot Backend, chỉ chứa mã và cấu hình phục vụ ứng dụng thực tế.
+server chứa Spring Boot Backend, chỉ chứa mã và cấu hình phục vụ ứng dụng thực tế.
 
 test/ là thư mục kiểm thử độc lập duy nhất. Cấu trúc đề xuất:
 
@@ -1531,7 +1531,7 @@ test/
   README.md              # Hướng dẫn chạy kiểm thử
 ```
 
-Không đưa module test vào dependency hoặc artifact triển khai của customer-service. Giữ thư mục test/ ở root kể cả khi điều chỉnh cấu trúc workspace.
+Không đưa module test vào dependency hoặc artifact triển khai của server. Giữ thư mục test/ ở root kể cả khi điều chỉnh cấu trúc workspace.
 
 docs chứa tài liệu thiết kế, API Contract và hướng dẫn tích hợp.
 

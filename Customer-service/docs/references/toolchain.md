@@ -28,7 +28,7 @@ Nguồn:
 - https://docs.spring.io/spring-boot/3.5/system-requirements.html
 
 Các dependency Maven do Boot BOM quản lý; Springdoc và Flyway được pin trong POM.
-Dependency npm được pin trực tiếp và bằng package-lock.json trong customer-web.
+Dependency npm được pin trực tiếp và bằng package-lock.json trong client.
 Maven dùng repository cache riêng `.cache/maven` qua `.mvn/maven.config` khi chạy từ root.
 Docker base image được pin digest đã resolve từ registry, không dùng tag `latest`.
 TypeScript 7 không còn tùy chọn `baseUrl`; alias dùng `paths` tương đối và Vite alias.
