@@ -1,26 +1,132 @@
-# Hệ thống quản lý vận đơn
+# HỆ THỐNG QUẢN LÝ VẬN ĐƠN
 
-Đồ án xây dựng hệ thống quản lý vận đơn gồm giao diện quản trị và giao diện dành cho nhân viên vận chuyển. Frontend sử dụng React, TypeScript, Vite và Ant Design. Backend sử dụng Go, Gin, GORM và PostgreSQL. Hệ thống xác thực bằng JWT, mã hóa mật khẩu bằng bcrypt và kiểm tra quyền theo vai trò.
+**Đồ án xây dựng hệ thống quản lý vận đơn với giao diện quản trị và giao diện dành cho nhân viên vận chuyển.**
 
-## 1. Yêu cầu cài đặt
+Hệ thống hỗ trợ quản lý tài khoản, phân quyền người dùng, Shop, nhân viên vận chuyển, kho hàng, vận đơn và quá trình giao nhận. Quản trị viên có thể tiếp nhận, điều phối và theo dõi vận đơn; nhân viên vận chuyển có thể đăng nhập để xem và cập nhật trạng thái những đơn hàng được phân công.
 
-- Go 1.22 trở lên
-- Node.js 20 trở lên và npm
-- PostgreSQL 16 và pgAdmin
-- Visual Studio Code hoặc trình soạn thảo mã nguồn tương đương
+---
 
-## 2. Cài đặt và chạy chương trình
+## MỤC LỤC
 
-1. Giải nén thư mục `admin-service` và mở thư mục này bằng VS Code.
-2. Mở pgAdmin, tạo database tên `shipment_admin`, người sở hữu là `postgres`.
-3. Mở Terminal tại thư mục `admin-service`, chạy lệnh:
+1. [Giới thiệu hệ thống](#1-giới-thiệu-hệ-thống)
+2. [Công nghệ sử dụng](#2-công-nghệ-sử-dụng)
+3. [Yêu cầu cài đặt](#3-yêu-cầu-cài-đặt)
+4. [Cài đặt và chạy chương trình](#4-cài-đặt-và-chạy-chương-trình)
+5. [Chức năng quản trị viên](#5-chức-năng-quản-trị-viên)
+6. [Chức năng nhân viên vận chuyển](#6-chức-năng-nhân-viên-vận-chuyển)
+7. [Quy trình nghiệp vụ](#7-quy-trình-nghiệp-vụ)
+8. [Quy trình kiểm thử](#8-quy-trình-kiểm-thử)
+9. [Cấu trúc thư mục](#9-cấu-trúc-thư-mục)
+10. [Các API chính](#10-các-api-chính)
+11. [Cơ sở dữ liệu](#11-cơ-sở-dữ-liệu)
+12. [Giới hạn của hệ thống](#12-giới-hạn-của-hệ-thống)
+
+---
+
+## 1. Giới thiệu hệ thống
+
+Hệ thống quản lý vận đơn được xây dựng nhằm hỗ trợ quá trình tiếp nhận, quản lý và theo dõi việc giao nhận hàng hóa.
+
+Chương trình gồm hai phân hệ chính:
+
+- **Phân hệ quản trị:** Dành cho quản trị viên, hỗ trợ quản lý tài khoản, Shop, nhân viên vận chuyển, kho hàng, vận đơn và thống kê.
+- **Phân hệ nhân viên vận chuyển:** Dành cho nhân viên giao hàng, hỗ trợ xem danh sách đơn được phân công và cập nhật tiến trình giao nhận.
+
+Hệ thống sử dụng mô hình Client - Server. Frontend đảm nhiệm việc hiển thị và tương tác với người dùng; Backend xử lý nghiệp vụ, xác thực, phân quyền và trao đổi dữ liệu với PostgreSQL.
+
+### Mục tiêu xây dựng
+
+- Quản lý tập trung thông tin vận đơn và người dùng.
+- Hỗ trợ phân công nhân viên vận chuyển.
+- Theo dõi trạng thái giao hàng trong quá trình thực hiện.
+- Lưu lịch sử thao tác để phục vụ kiểm tra.
+- Kiểm soát quyền truy cập theo vai trò người dùng.
+
+## 2. Công nghệ sử dụng
+
+| Thành phần | Công nghệ | Vai trò |
+|---|---|---|
+| Frontend | React | Xây dựng giao diện |
+| Ngôn ngữ Frontend | TypeScript | Phát triển mã nguồn có kiểu dữ liệu |
+| Công cụ xây dựng | Vite | Chạy và đóng gói ứng dụng |
+| Thư viện giao diện | Ant Design | Xây dựng các thành phần giao diện |
+| Backend | Go | Xử lý nghiệp vụ phía máy chủ |
+| Web Framework | Gin | Xây dựng REST API |
+| ORM | GORM | Làm việc với cơ sở dữ liệu |
+| Database | PostgreSQL | Lưu trữ dữ liệu |
+| Xác thực | JWT | Xác thực phiên đăng nhập |
+| Mã hóa mật khẩu | bcrypt | Bảo vệ mật khẩu người dùng |
+
+### Mô hình hoạt động
+
+```text
+       NGƯỜI DÙNG
+            |
+            v
+     REACT + TYPESCRIPT
+            |
+            v
+        REST API
+            |
+            v
+        GO + GIN
+            |
+       JWT + RBAC
+            |
+            v
+       GORM ORM
+            |
+            v
+       POSTGRESQL
+```
+
+## 3. Yêu cầu cài đặt
+
+Trước khi chạy chương trình, cần chuẩn bị:
+
+| Phần mềm | Yêu cầu |
+|---|---|
+| Go | Phiên bản 1.22 trở lên |
+| Node.js | Phiên bản 20 trở lên |
+| npm | Đi kèm Node.js |
+| PostgreSQL | Phiên bản 16 |
+| pgAdmin | Công cụ quản lý PostgreSQL |
+| Visual Studio Code | Môi trường lập trình |
+
+## 4. Cài đặt và chạy chương trình
+
+### Bước 1. Giải nén mã nguồn
+
+Giải nén thư mục `admin-service`, sau đó mở thư mục này bằng Visual Studio Code.
+
+### Bước 2. Tạo cơ sở dữ liệu
+
+Mở pgAdmin và tạo database với thông tin:
+
+| Thuộc tính | Giá trị |
+|---|---|
+| Database | `shipment_admin` |
+| Owner | `postgres` |
+
+Đảm bảo PostgreSQL đang hoạt động và thông tin kết nối chính xác.
+
+### Bước 3. Tạo cấu hình môi trường
+
+Mở Terminal tại thư mục gốc `admin-service`, chạy:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\setup-local.ps1
 ```
 
-4. Nhập mật khẩu PostgreSQL và tạo mật khẩu cho tài khoản quản trị. Chương trình sẽ tạo file `backend/.env` và sinh khóa JWT. Không chia sẻ file `.env` vì file có thông tin kết nối và khóa bí mật.
-5. Mở Terminal thứ nhất để chạy backend:
+Nhập mật khẩu PostgreSQL và thiết lập mật khẩu mới cho tài khoản quản trị.
+
+Script sẽ tạo file `backend/.env` và sinh khóa JWT phục vụ xác thực.
+
+**Lưu ý:** Không đưa file `.env` lên GitHub hoặc chia sẻ thông tin kết nối cơ sở dữ liệu và khóa bí mật.
+
+### Bước 4. Khởi chạy Backend
+
+Mở Terminal thứ nhất:
 
 ```powershell
 cd backend
@@ -29,9 +135,19 @@ go test ./...
 go run ./cmd/server
 ```
 
-Khi terminal hiển thị địa chỉ `http://localhost:8080`, mở trình duyệt và kiểm tra `http://localhost:8080/health`.
+Khi Backend khởi động thành công, truy cập:
 
-6. Mở Terminal thứ hai để chạy frontend:
+`http://localhost:8080/health`
+
+Địa chỉ API:
+
+`http://localhost:8080`
+
+Giữ Terminal Backend hoạt động trong quá trình sử dụng.
+
+### Bước 5. Khởi chạy Frontend
+
+Mở Terminal thứ hai:
 
 ```powershell
 cd frontend
@@ -40,82 +156,284 @@ npm run build
 npm run dev
 ```
 
-7. Truy cập `http://localhost:5173` để sử dụng hệ thống. Tài khoản quản trị mặc định là `admin@shipment.local`; mật khẩu là mật khẩu đã tạo ở bước 3.
+Khi Frontend khởi động thành công, truy cập:
 
-Nếu không sử dụng script cài đặt, sao chép `backend/.env.example` thành `backend/.env`, sau đó điền `DB_PASSWORD`, `ADMIN_PASSWORD` và `JWT_SECRET`. Khóa `JWT_SECRET` cần có ít nhất 32 ký tự. Đảm bảo database `shipment_admin` đã được tạo trước khi chạy backend.
+**http://localhost:5173**
 
-## 3. Chức năng của quản trị viên
+### Bước 6. Đăng nhập quản trị
 
-- **Tổng quan:** xem số lượng vận đơn, tài khoản, Shop, nhân viên vận chuyển và kho.
-- **Quản lý tài khoản:** tạo, chỉnh sửa, khóa hoặc mở khóa tài khoản; phân quyền người dùng.
-- **Quản lý Shop:** lưu thông tin Shop và tài khoản đăng nhập.
-- **Quản lý nhân viên vận chuyển:** tạo tài khoản, lưu số điện thoại, khu vực phụ trách, phương tiện và trạng thái hoạt động.
-- **Quản lý kho:** thêm, sửa và cập nhật trạng thái kho.
-- **Quản lý vận đơn:** tiếp nhận vận đơn, xem chi tiết, phân công nhân viên vận chuyển và kho, cập nhật trạng thái, xem lịch sử xử lý.
-- **Báo cáo thống kê:** tổng hợp vận đơn theo thời gian, trạng thái, nhân viên vận chuyển, kho, Shop và khu vực.
-- **Phân quyền:** quản lý các vai trò Admin, Shop, Warehouse Staff, Shipper và Customer. Vai trò Shipper được hiển thị là “Nhân viên vận chuyển”. Hồ sơ nhân viên vận chuyển cần được tạo tại chức năng quản lý nhân viên vận chuyển.
+| Thông tin | Giá trị |
+|---|---|
+| Email mặc định | `admin@shipment.local` |
+| Mật khẩu | Mật khẩu đã thiết lập ở bước 3 |
 
-## 4. Chức năng của nhân viên vận chuyển
+Mật khẩu sử dụng là mật khẩu do người cài đặt tạo trong quá trình thiết lập, không phải mật khẩu cố định của chương trình.
 
-Nhân viên vận chuyển đăng nhập bằng email và mật khẩu được quản trị viên cấp. Sau khi đăng nhập, hệ thống chuyển đến trang “Đơn hàng được phân công”. Nhân viên chỉ xem được những vận đơn đang được phân công cho tài khoản của mình.
+### Cấu hình thủ công
 
-Các thao tác gồm:
+Nếu không sử dụng script `setup-local.ps1`, thực hiện:
 
-- Xem mã vận đơn, mã theo dõi, thông tin người gửi, người nhận, địa chỉ và hàng hóa.
-- Xác nhận đã lấy hàng khi đơn ở trạng thái “Chờ lấy hàng”.
-- Bắt đầu giao hàng khi đơn ở trạng thái “Đã lấy hàng” hoặc “Chờ giao”.
-- Xác nhận giao thành công khi đơn ở trạng thái “Đang giao hàng”.
-- Xác nhận giao thất bại và nhập lý do. Lý do là thông tin bắt buộc.
-- Xem số lượng đơn được phân công theo các trạng thái và lọc danh sách vận đơn.
+1. Sao chép `backend/.env.example` thành `backend/.env`.
+2. Điền các thông tin `DB_PASSWORD`, `ADMIN_PASSWORD` và `JWT_SECRET`.
+3. Đảm bảo `JWT_SECRET` có ít nhất 32 ký tự.
+4. Kiểm tra tên database và thông tin kết nối trước khi chạy Backend.
 
-Nhân viên vận chuyển không được xem đơn của người khác, tự phân công vận đơn hoặc truy cập các chức năng quản trị. Backend kiểm tra quyền và người được phân công trước khi trả dữ liệu hoặc cập nhật trạng thái.
+## 5. Chức năng quản trị viên
 
-## 5. Quy trình kiểm tra
+Quản trị viên có quyền quản lý và theo dõi các hoạt động chính của hệ thống.
 
-1. Đăng nhập bằng tài khoản quản trị.
-2. Tạo một tài khoản Shop, một nhân viên vận chuyển và một kho.
-3. Tạo vận đơn, sau đó mở chi tiết và phân công nhân viên vận chuyển.
-4. Đăng xuất, đăng nhập bằng email và mật khẩu của nhân viên vận chuyển vừa tạo. Kiểm tra danh sách chỉ hiển thị vận đơn được phân công.
-5. Thử xác nhận lấy hàng, bắt đầu giao hàng và xác nhận giao thành công. Kiểm tra trạng thái vận đơn thay đổi ở giao diện quản trị.
-6. Tạo một vận đơn khác để kiểm tra trường hợp giao thất bại. Khi chọn giao thất bại, hệ thống yêu cầu nhập lý do.
-7. Thử truy cập API quản trị bằng tài khoản nhân viên vận chuyển. Backend phải từ chối quyền truy cập.
-8. Kiểm tra lịch sử vận đơn để xác nhận thời gian và người thực hiện các thao tác đã được lưu.
+| Chức năng | Nội dung |
+|---|---|
+| Tổng quan | Theo dõi số lượng vận đơn, tài khoản, Shop, nhân viên vận chuyển và kho |
+| Quản lý tài khoản | Tạo, chỉnh sửa, khóa và mở khóa tài khoản |
+| Phân quyền | Quản lý vai trò và quyền truy cập |
+| Quản lý Shop | Lưu thông tin Shop và tài khoản đăng nhập |
+| Quản lý nhân viên vận chuyển | Tạo tài khoản, quản lý khu vực, phương tiện và trạng thái |
+| Quản lý kho | Thêm, sửa và cập nhật trạng thái kho |
+| Quản lý vận đơn | Tiếp nhận, xem chi tiết và cập nhật vận đơn |
+| Điều phối giao hàng | Phân công nhân viên vận chuyển và kho |
+| Lịch sử xử lý | Theo dõi quá trình thay đổi trạng thái |
+| Thống kê | Tổng hợp vận đơn theo thời gian, trạng thái, nhân viên, kho, Shop và khu vực |
 
-## 6. Cấu trúc chương trình
+### Các vai trò trong hệ thống
+
+| Vai trò | Tên hiển thị | Chức năng |
+|---|---|---|
+| Admin | Quản trị viên | Quản lý toàn bộ hệ thống |
+| Shop | Cửa hàng | Vai trò dành cho Shop |
+| Warehouse Staff | Nhân viên kho | Vai trò dành cho nhân viên kho |
+| Shipper | Nhân viên vận chuyển | Thực hiện giao nhận hàng |
+| Customer | Khách hàng | Vai trò khách hàng |
+
+Hồ sơ nhân viên vận chuyển được tạo thông qua chức năng quản lý nhân viên vận chuyển. Vai trò Shipper được hiển thị trên giao diện bằng tên “Nhân viên vận chuyển”.
+
+## 6. Chức năng nhân viên vận chuyển
+
+Nhân viên vận chuyển đăng nhập bằng email và mật khẩu do quản trị viên cấp.
+
+Sau khi đăng nhập, hệ thống chuyển đến giao diện **Đơn hàng được phân công**.
+
+### Các chức năng chính
+
+| Chức năng | Mô tả |
+|---|---|
+| Xem danh sách đơn | Hiển thị các vận đơn được phân công cho tài khoản |
+| Xem chi tiết | Xem mã đơn, người gửi, người nhận, địa chỉ và hàng hóa |
+| Xác nhận lấy hàng | Cập nhật khi đã nhận hàng |
+| Bắt đầu giao hàng | Chuyển đơn sang trạng thái đang giao |
+| Giao thành công | Xác nhận hoàn tất quá trình giao hàng |
+| Giao thất bại | Xác nhận giao không thành công và nhập lý do |
+| Lọc vận đơn | Lọc danh sách theo trạng thái |
+| Thống kê đơn | Theo dõi số lượng đơn được phân công theo trạng thái |
+
+### Quy trình cập nhật trạng thái
+
+```text
+       CHỜ LẤY HÀNG
+              |
+              v
+       ĐÃ LẤY HÀNG
+              |
+              v
+       ĐANG GIAO HÀNG
+          /       \
+         v         v
+   GIAO THÀNH    GIAO
+     CÔNG       THẤT BẠI
+                   |
+                   v
+              NHẬP LÝ DO
+```
+
+Nhân viên vận chuyển chỉ được xem và xử lý những vận đơn được phân công cho tài khoản của mình.
+
+Backend kiểm tra danh tính, vai trò và thông tin phân công trước khi trả dữ liệu hoặc thực hiện cập nhật trạng thái.
+
+Nhân viên vận chuyển không được tự phân công vận đơn hoặc truy cập các chức năng quản trị.
+
+## 7. Quy trình nghiệp vụ
+
+Quy trình xử lý vận đơn cơ bản được thực hiện theo các bước:
+
+1. Quản trị viên đăng nhập hệ thống.
+2. Tạo hoặc quản lý tài khoản Shop, nhân viên vận chuyển và kho.
+3. Tiếp nhận và tạo vận đơn.
+4. Xem chi tiết vận đơn và thực hiện phân công nhân viên vận chuyển.
+5. Nhân viên vận chuyển đăng nhập và xem danh sách đơn được giao.
+6. Nhân viên xác nhận lấy hàng và bắt đầu giao hàng.
+7. Cập nhật kết quả giao hàng thành công hoặc thất bại.
+8. Hệ thống ghi nhận trạng thái và lịch sử thao tác.
+9. Quản trị viên kiểm tra kết quả xử lý trên giao diện quản trị.
+
+## 8. Quy trình kiểm thử
+
+Để kiểm tra các chức năng chính, thực hiện theo trình tự:
+
+| STT | Nội dung kiểm thử | Kết quả mong đợi |
+|---:|---|---|
+| 1 | Đăng nhập tài khoản Admin | Đăng nhập thành công |
+| 2 | Tạo tài khoản Shop | Lưu được tài khoản |
+| 3 | Tạo nhân viên vận chuyển | Tạo được hồ sơ và tài khoản |
+| 4 | Tạo kho | Lưu được thông tin kho |
+| 5 | Tạo vận đơn | Vận đơn được lưu |
+| 6 | Phân công nhân viên | Đơn được gắn với nhân viên được chọn |
+| 7 | Đăng nhập nhân viên | Hiển thị đơn được phân công |
+| 8 | Xác nhận lấy hàng | Trạng thái được cập nhật |
+| 9 | Bắt đầu giao hàng | Trạng thái chuyển sang đang giao |
+| 10 | Giao thành công | Ghi nhận kết quả giao hàng |
+| 11 | Giao thất bại | Bắt buộc nhập lý do |
+| 12 | Kiểm tra lịch sử | Lưu thời gian và người thao tác |
+| 13 | Truy cập API quản trị bằng tài khoản Shipper | Backend từ chối truy cập |
+
+## 9. Cấu trúc thư mục
 
 ```text
 admin-service/
+│
 ├── backend/
-│   ├── cmd/server/                 Điểm khởi động máy chủ
-│   └── internal/
-│       ├── database/               Kết nối và khởi tạo cơ sở dữ liệu
-│       ├── handlers/               Xử lý các yêu cầu API
-│       ├── middleware/             Xác thực và kiểm tra quyền
-│       └── models/                 Các mô hình dữ liệu
-├── database/                       Tài liệu ánh xạ ERD
+│   ├── cmd/
+│   │   └── server/                  # Điểm khởi động máy chủ
+│   │
+│   ├── internal/
+│   │   ├── database/                # Kết nối cơ sở dữ liệu
+│   │   ├── handlers/                # Xử lý API và nghiệp vụ
+│   │   ├── middleware/              # Xác thực và phân quyền
+│   │   └── models/                  # Các mô hình dữ liệu
+│   │
+│   ├── go.mod
+│   └── .env.example
+│
+├── database/                        # Tài liệu ánh xạ ERD
+│
 ├── frontend/
-│   └── src/
-│       ├── api/                    Cấu hình gọi API
-│       ├── auth/                   Quản lý phiên đăng nhập
-│       ├── components/             Các thành phần giao diện
-│       └── pages/                  Các trang chức năng
-├── setup-local.ps1                 Script tạo cấu hình chạy cục bộ
+│   ├── src/
+│   │   ├── api/                     # Gọi API
+│   │   ├── auth/                    # Quản lý đăng nhập
+│   │   ├── components/              # Thành phần giao diện
+│   │   └── pages/                   # Các trang chức năng
+│   │
+│   ├── package.json
+│   └── vite.config.ts
+│
+├── setup-local.ps1                  # Thiết lập môi trường
+├── docker-compose.yml
 └── README.md
 ```
 
-## 7. Một số API chính
+## 10. Các API chính
 
-Các API sử dụng tiền tố `/api/v1`.
+Tất cả API nghiệp vụ sử dụng tiền tố `/api/v1`.
 
-- `POST /auth/login`, `GET /auth/me`
-- `GET /admin/dashboard/summary`, `GET /admin/statistics`, `GET /admin/options`
-- `GET/POST /admin/users`, `PUT /admin/users/:id`, `PATCH /admin/users/:id/status`
-- `GET/POST /admin/shops`, `PUT /admin/shops/:id`, `PATCH /admin/shops/:id/status`
-- `GET/POST /admin/shippers`, `PUT /admin/shippers/:id`, `PATCH /admin/shippers/:id/status`
-- `GET/POST /admin/warehouses`, `PUT /admin/warehouses/:id`, `PATCH /admin/warehouses/:id/status`
-- `GET/POST /admin/orders`, `GET /admin/orders/:id`, `PATCH /admin/orders/:id/dispatch`, `PATCH /admin/orders/:id/status`
-- `GET /shipper/orders`, `PATCH /shipper/orders/:id/status`
+### 10.1. Xác thực
 
-## 8. Lưu ý
+| Phương thức | Endpoint | Chức năng |
+|---|---|---|
+| POST | `/auth/login` | Đăng nhập |
+| GET | `/auth/me` | Lấy thông tin tài khoản hiện tại |
 
-Chương trình sử dụng dữ liệu PostgreSQL và không tự tạo vận đơn, Shop, nhân viên vận chuyển hoặc kho mẫu. Cần tạo dữ liệu qua giao diện quản trị trước khi kiểm tra các chức năng nghiệp vụ. Chức năng định vị GPS trực tiếp, kết nối đơn vị vận chuyển bên ngoài và thanh toán trực tuyến chưa nằm trong phạm vi chương trình.
+### 10.2. Quản trị và thống kê
+
+| Phương thức | Endpoint | Chức năng |
+|---|---|---|
+| GET | `/admin/dashboard/summary` | Thống kê tổng quan |
+| GET | `/admin/statistics` | Thống kê hệ thống |
+| GET | `/admin/options` | Dữ liệu lựa chọn |
+
+### 10.3. Quản lý tài khoản
+
+| Phương thức | Endpoint | Chức năng |
+|---|---|---|
+| GET | `/admin/users` | Danh sách tài khoản |
+| POST | `/admin/users` | Tạo tài khoản |
+| PUT | `/admin/users/:id` | Cập nhật tài khoản |
+| PATCH | `/admin/users/:id/status` | Cập nhật trạng thái |
+| GET | `/admin/roles` | Danh sách vai trò |
+
+### 10.4. Quản lý Shop
+
+| Phương thức | Endpoint | Chức năng |
+|---|---|---|
+| GET | `/admin/shops` | Danh sách Shop |
+| POST | `/admin/shops` | Tạo Shop |
+| PUT | `/admin/shops/:id` | Cập nhật Shop |
+| PATCH | `/admin/shops/:id/status` | Cập nhật trạng thái |
+
+### 10.5. Quản lý nhân viên vận chuyển
+
+| Phương thức | Endpoint | Chức năng |
+|---|---|---|
+| GET | `/admin/shippers` | Danh sách nhân viên |
+| POST | `/admin/shippers` | Tạo nhân viên |
+| PUT | `/admin/shippers/:id` | Cập nhật thông tin |
+| PATCH | `/admin/shippers/:id/status` | Cập nhật trạng thái |
+
+### 10.6. Quản lý kho
+
+| Phương thức | Endpoint | Chức năng |
+|---|---|---|
+| GET | `/admin/warehouses` | Danh sách kho |
+| POST | `/admin/warehouses` | Tạo kho |
+| PUT | `/admin/warehouses/:id` | Cập nhật kho |
+| PATCH | `/admin/warehouses/:id/status` | Cập nhật trạng thái |
+
+### 10.7. Quản lý vận đơn
+
+| Phương thức | Endpoint | Chức năng |
+|---|---|---|
+| GET | `/admin/orders` | Danh sách vận đơn |
+| POST | `/admin/orders` | Tạo vận đơn |
+| GET | `/admin/orders/:id` | Chi tiết vận đơn |
+| PATCH | `/admin/orders/:id/dispatch` | Phân công giao hàng |
+| PATCH | `/admin/orders/:id/status` | Cập nhật trạng thái |
+
+### 10.8. Nhân viên vận chuyển
+
+| Phương thức | Endpoint | Chức năng |
+|---|---|---|
+| GET | `/shipper/orders` | Danh sách đơn được phân công |
+| PATCH | `/shipper/orders/:id/status` | Cập nhật trạng thái giao hàng |
+
+## 11. Cơ sở dữ liệu
+
+Hệ thống sử dụng PostgreSQL để lưu trữ dữ liệu.
+
+Các bảng được tổ chức theo những nhóm nghiệp vụ:
+
+- **Tài khoản và phân quyền:** `users`, `roles`, `user_roles`.
+- **Hồ sơ nghiệp vụ:** `shops`, `shippers`.
+- **Kho hàng:** `warehouses`, `warehouse_staff`.
+- **Vận đơn:** `orders`, `order_statuses`, `order_items`, `order_status_history`.
+- **Giao nhận:** `shipments`, `shipment_statuses`, `shipment_items`, `shipment_tracking_events`.
+- **Sản phẩm và tồn kho:** `products`, `inventory`, `inventory_transactions`.
+- **Thanh toán:** `payments`, `refunds`.
+
+Các bảng liên kết thông qua khóa chính và khóa ngoại. Trong phạm vi chương trình, mỗi vận đơn có tối đa một bản ghi trong `shipments`.
+
+Đặc biệt, `shipments.shipper_id` tham chiếu đến `users.user_id`, không tham chiếu đến `shippers.shipper_id`.
+
+Các thao tác cập nhật trạng thái được thực hiện trong transaction để đảm bảo dữ liệu nghiệp vụ và lịch sử được lưu đồng bộ.
+
+Tài liệu chi tiết về cấu trúc và mối quan hệ giữa các bảng được trình bày trong thư mục `database/`.
+
+## 12. Giới hạn của hệ thống
+
+Trong phạm vi đồ án, chương trình tập trung vào quản lý vận đơn và quá trình giao nhận thông qua hai phân hệ quản trị và nhân viên vận chuyển.
+
+Một số chức năng chưa nằm trong phạm vi triển khai:
+
+- Định vị GPS trực tiếp nhân viên vận chuyển.
+- Kết nối với các đơn vị vận chuyển bên ngoài.
+- Thanh toán trực tuyến.
+- Tự động tạo dữ liệu mẫu cho vận đơn, Shop, nhân viên vận chuyển và kho.
+
+Để kiểm tra các chức năng nghiệp vụ, người quản trị cần tạo dữ liệu thông qua giao diện quản trị trước khi thực hiện các bước tiếp theo.
+
+---
+
+**Dự án: Hệ thống quản lý vận đơn**
+
+Frontend: React, TypeScript, Vite, Ant Design.
+
+Backend: Go, Gin, GORM.
+
+Database: PostgreSQL.
