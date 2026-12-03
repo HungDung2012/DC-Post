@@ -95,9 +95,46 @@ Trước khi chạy chương trình, cần chuẩn bị:
 
 ## 4. Cài đặt và chạy chương trình
 
-### Bước 1. Giải nén mã nguồn
+### Chạy từ thư mục gốc DC-Post
 
-Giải nén thư mục `admin-service`, sau đó mở thư mục này bằng Visual Studio Code.
+Frontend và Backend nằm tại `admin-service/frontend` và `admin-service/backend`.
+Khi mở toàn bộ repository `DC-Post` trong VS Code, có thể chạy các lệnh sau
+ngay tại thư mục gốc (cần cài Go và Node.js theo mục 3):
+
+```powershell
+# Cài thư viện Frontend nếu chưa có
+npm run admin:install
+
+# Terminal thứ nhất: chạy Backend
+npm run admin:backend
+```
+
+```powershell
+# Terminal thứ hai: chạy Frontend
+npm run admin:frontend
+```
+
+Kiểm tra bản build Frontend bằng `npm run admin:build` và kiểm thử Backend
+bằng `npm run admin:test`. Các lệnh Backend tự chuyển vào `admin-service/backend`
+để Go tìm đúng `go.mod` và đọc đúng file `.env` trong thư mục này.
+
+Nếu chưa có `admin-service/backend/.env`, chạy
+`powershell -ExecutionPolicy Bypass -File .\admin-service\setup-local.ps1`
+từ thư mục gốc. PostgreSQL và database `shipment_admin` cần hoạt động trước khi
+khởi chạy Backend. Nếu dùng Docker Compose, chạy
+`docker compose -f admin-service/docker-compose.yml up -d db` và đặt
+`DB_PORT=15432` trong `admin-service/backend/.env`.
+
+Các bước chi tiết bên dưới được chạy từ thư mục `admin-service`.
+
+### Bước 1. Mở mã nguồn
+
+Mở thư mục `admin-service` bằng Visual Studio Code. Nếu Terminal đang ở thư mục
+gốc `DC-Post`, chuyển vào thư mục dịch vụ trước:
+
+```powershell
+cd .\admin-service
+```
 
 ### Bước 2. Tạo cơ sở dữ liệu
 
@@ -126,7 +163,7 @@ Script sẽ tạo file `backend/.env` và sinh khóa JWT phục vụ xác thực
 
 ### Bước 4. Khởi chạy Backend
 
-Mở Terminal thứ nhất:
+Mở Terminal thứ nhất tại thư mục `admin-service`:
 
 ```powershell
 cd backend
@@ -147,7 +184,7 @@ Giữ Terminal Backend hoạt động trong quá trình sử dụng.
 
 ### Bước 5. Khởi chạy Frontend
 
-Mở Terminal thứ hai:
+Mở Terminal thứ hai tại thư mục `admin-service`:
 
 ```powershell
 cd frontend
