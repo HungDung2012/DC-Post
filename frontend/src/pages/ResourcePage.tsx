@@ -99,7 +99,7 @@ export default function ResourcePage({ title, subtitle, endpoint, keyField, fiel
       <div className="table-toolbar">
         <Input allowClear prefix={<SearchOutlined/>} placeholder={searchPlaceholder} value={search} onChange={e=>{setPage(1);setSearch(e.target.value)}} onPressEnter={load} className="search-input"/>
         <Select allowClear placeholder="Trạng thái" style={{width:170}} value={status} onChange={v=>{setPage(1);setStatus(v)}} options={[{value:'active',label:'Hoạt động'},{value:'inactive',label:'Đã khóa / ngừng'}]}/>
-        {endpoint==='users'&&<Select allowClear placeholder="Vai trò" style={{width:170}} value={role} onChange={v=>{setPage(1);setRole(v)}} options={['Admin','Shop','Warehouse Staff','Shipper','Customer'].map(value=>({value,label:value}))}/>}
+        {endpoint==='users'&&<Select allowClear placeholder="Vai trò" style={{width:190}} value={role} onChange={v=>{setPage(1);setRole(v)}} options={[{value:'Admin',label:'Quản trị viên'},{value:'Shop',label:'Shop'},{value:'Warehouse Staff',label:'Nhân viên kho'},{value:'Shipper',label:'Nhân viên vận chuyển'},{value:'Customer',label:'Khách hàng'}]}/>}
         <Button icon={<ReloadOutlined/>} onClick={load}>Làm mới</Button>
       </div>
       <Table rowKey={keyField} columns={tableColumns} dataSource={endpoint==='users'||!status?rows:rows.filter(r=>r.status===status)} loading={loading} scroll={{x:950}} pagination={endpoint==='users'?{current:page,pageSize:limit,total,showSizeChanger:true,onChange:(p,l)=>{setPage(p);setLimit(l)},showTotal:t=>`Tổng ${t} bản ghi`}:{pageSize:10,showSizeChanger:true,showTotal:t=>`Tổng ${t} bản ghi`}} />

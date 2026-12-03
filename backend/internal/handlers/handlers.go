@@ -48,6 +48,15 @@ func assignRoles(tx *gorm.DB, user *models.User, names []string) error {
 	if len(names) == 0 {
 		return errors.New("Tài khoản phải có ít nhất một vai trò")
 	}
+	if hasRole(names, "Shipper") {
+		var n int64
+		if err := tx.Model(&models.Shipper{}).Where("user_id = ?", user.UserID).Count(&n).Error; err != nil {
+			return err
+		}
+		if n == 0 {
+			return errors.New("Vui lòng tạo hồ sơ nhân viên vận chuyển tại mục quản lý nhân viên vận chuyển")
+		}
+	}
 	var roles []models.Role
 	for _, name := range names {
 		var role models.Role
@@ -91,9 +100,20 @@ func Login(c *gin.Context) {
 		return
 	}
 	roles := roleNames(user.Roles)
-	if !hasRole(roles, "Admin") {
-		bad(c, 403, "Tài khoản không có quyền truy cập trang quản trị")
+	if !hasRole(roles, "Admin") && !hasRole(roles, "Shipper") {
+		bad(c, 403, "Tài khoản chưa được cấp quyền truy cập hệ thống")
 		return
+	}
+	if hasRole(roles, "Shipper") && !hasRole(roles, "Admin") {
+		var profileCount int64
+		if err := db().Model(&models.Shipper{}).Where("user_id = ?", user.UserID).Count(&profileCount).Error; err != nil {
+			bad(c, 500, "Không thể kiểm tra hồ sơ nhân viên vận chuyển")
+			return
+		}
+		if profileCount == 0 {
+			bad(c, 403, "Tài khoản chưa có hồ sơ nhân viên vận chuyển")
+			return
+		}
 	}
 	token, err := middleware.GenerateToken(user.UserID, user.Email, roles)
 	if err != nil {
@@ -102,7 +122,7 @@ func Login(c *gin.Context) {
 	}
 	c.JSON(200, gin.H{"token": token, "user": gin.H{
 		"user_id": user.UserID, "full_name": user.FullName, "email": user.Email,
-		"roles": user.Roles, "status": user.Status,
+		"phone": user.Phone, "address": user.Address, "roles": user.Roles, "status": user.Status,
 	}})
 }
 func Me(c *gin.Context) {
@@ -463,7 +483,7 @@ func ListShippers(c *gin.Context) {
 		query = query.Joins("JOIN users ON users.user_id = shippers.user_id").Where("users.full_name ILIKE ? OR users.email ILIKE ? OR users.phone ILIKE ? OR shippers.area ILIKE ?", like, like, like, like)
 	}
 	if err := query.Order("shipper_id DESC").Find(&rows).Error; err != nil {
-		bad(c, 500, "Không thể tải Shipper")
+		bad(c, 500, "Không thể tải danh sách nhân viên vận chuyển")
 		return
 	}
 	out := make([]ShipperDTO, 0, len(rows))
@@ -475,7 +495,7 @@ func ListShippers(c *gin.Context) {
 func CreateShipper(c *gin.Context) {
 	var in ShipperInput
 	if err := c.ShouldBindJSON(&in); err != nil {
-		bad(c, 400, "Dữ liệu Shipper chưa hợp lệ")
+		bad(c, 400, "Dữ liệu nhân viên vận chuyển chưa hợp lệ")
 		return
 	}
 	if len(in.Password) < 8 {
@@ -497,18 +517,18 @@ func CreateShipper(c *gin.Context) {
 		if e := tx.Create(&u).Error; e != nil {
 			return e
 		}
-		if e := assignRoles(tx, &u, []string{"Shipper"}); e != nil {
+		shipper = models.Shipper{UserID: u.UserID, Area: in.Area, VehiclePlate: in.VehiclePlate, Notes: in.Notes}
+		if e := tx.Create(&shipper).Error; e != nil {
 			return e
 		}
-		shipper = models.Shipper{UserID: u.UserID, Area: in.Area, VehiclePlate: in.VehiclePlate, Notes: in.Notes}
-		return tx.Create(&shipper).Error
+		return assignRoles(tx, &u, []string{"Shipper"})
 	})
 	if err != nil {
-		bad(c, 400, "Không thể tạo Shipper. Email hoặc số điện thoại có thể đã tồn tại")
+		bad(c, 400, "Không thể tạo nhân viên vận chuyển. Email hoặc số điện thoại có thể đã tồn tại")
 		return
 	}
 	db().Preload("User").First(&shipper, shipper.ShipperID)
-	c.JSON(201, gin.H{"message": "Tạo Shipper thành công", "data": shipperDTO(shipper)})
+	c.JSON(201, gin.H{"message": "Tạo nhân viên vận chuyển thành công", "data": shipperDTO(shipper)})
 }
 func UpdateShipper(c *gin.Context) {
 	id, ok := parseID(c)
@@ -522,7 +542,7 @@ func UpdateShipper(c *gin.Context) {
 	}
 	var s models.Shipper
 	if err := db().First(&s, id).Error; err != nil {
-		bad(c, 404, "Không tìm thấy Shipper")
+		bad(c, 404, "Không tìm thấy nhân viên vận chuyển")
 		return
 	}
 	err := db().Transaction(func(tx *gorm.DB) error {
@@ -543,11 +563,11 @@ func UpdateShipper(c *gin.Context) {
 		return tx.Model(&s).Updates(map[string]interface{}{"area": in.Area, "vehicle_plate": in.VehiclePlate, "notes": in.Notes}).Error
 	})
 	if err != nil {
-		bad(c, 400, "Không thể cập nhật Shipper")
+		bad(c, 400, "Không thể cập nhật nhân viên vận chuyển")
 		return
 	}
 	db().Preload("User").First(&s, id)
-	c.JSON(200, gin.H{"message": "Cập nhật Shipper thành công", "data": shipperDTO(s)})
+	c.JSON(200, gin.H{"message": "Cập nhật nhân viên vận chuyển thành công", "data": shipperDTO(s)})
 }
 func UpdateShipperStatus(c *gin.Context) {
 	id, ok := parseID(c)
@@ -563,14 +583,14 @@ func UpdateShipperStatus(c *gin.Context) {
 	}
 	var s models.Shipper
 	if err := db().First(&s, id).Error; err != nil {
-		bad(c, 404, "Không tìm thấy Shipper")
+		bad(c, 404, "Không tìm thấy nhân viên vận chuyển")
 		return
 	}
 	if err := db().Model(&models.User{}).Where("user_id = ?", s.UserID).Update("status", in.Status).Error; err != nil {
 		bad(c, 500, "Không thể cập nhật trạng thái")
 		return
 	}
-	c.JSON(200, gin.H{"message": "Cập nhật trạng thái Shipper thành công"})
+	c.JSON(200, gin.H{"message": "Cập nhật trạng thái nhân viên vận chuyển thành công"})
 }
 
 type WarehouseInput struct {

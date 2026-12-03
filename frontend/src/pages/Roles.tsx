@@ -8,8 +8,15 @@ const descriptions:Record<string,string> = {
   Admin:'Quản trị toàn bộ hệ thống, tài khoản, dữ liệu vận hành và phân quyền.',
   Shop:'Tài khoản Shop dùng để tạo và theo dõi các vận đơn của Shop.',
   'Warehouse Staff':'Nhân viên kho xử lý nhập kho, xuất kho và trạng thái hàng hóa.',
-  Shipper:'Người giao hàng nhận đơn được phân công và cập nhật quá trình giao.',
+  Shipper:'Nhận vận đơn được phân công, xác nhận lấy hàng và cập nhật kết quả giao hàng.',
   Customer:'Khách hàng tạo đơn hoặc tra cứu thông tin vận đơn theo quyền được cấp.'
+}
+const roleLabels:Record<string,string> = {
+  Admin:'Quản trị viên',
+  Shop:'Shop',
+  'Warehouse Staff':'Nhân viên kho',
+  Shipper:'Nhân viên vận chuyển',
+  Customer:'Khách hàng'
 }
 export default function Roles(){
   const [roles,setRoles]=useState<any[]>([])
@@ -20,7 +27,7 @@ export default function Roles(){
       {roles.map(role=><Col xs={24} md={12} xl={8} key={role.role_id}>
         <Card bordered={false} className="role-card">
           <div className="role-icon"><SafetyCertificateOutlined/></div>
-          <Tag color={role.role_name==='Admin'?'purple':'blue'}>{role.role_name}</Tag>
+          <Tag color={role.role_name==='Admin'?'purple':'blue'}>{roleLabels[role.role_name]||role.role_name}</Tag>
           <Typography.Paragraph style={{marginTop:14,marginBottom:0}}>{descriptions[role.role_name]||'Vai trò được khai báo trong hệ thống.'}</Typography.Paragraph>
         </Card>
       </Col>)}

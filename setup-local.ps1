@@ -10,5 +10,5 @@ $rng=[Security.Cryptography.RandomNumberGenerator]::Create(); try {$rng.GetBytes
 $secret=[BitConverter]::ToString($bytes).Replace('-','').ToLowerInvariant()
 $lines=Get-Content 'backend/.env.example' | ForEach-Object { if ($_ -eq 'DB_PASSWORD=') {"DB_PASSWORD='$dbpass'"} elseif ($_ -eq 'ADMIN_PASSWORD=') {"ADMIN_PASSWORD='$adminpass'"} elseif ($_ -eq 'JWT_SECRET=') {"JWT_SECRET=$secret"} else {$_} }
 [IO.File]::WriteAllLines((Join-Path $PSScriptRoot 'backend/.env'),[string[]]$lines,(New-Object Text.UTF8Encoding($false)))
-Write-Host 'Created backend/.env. Create database shipment_admin_v2 in pgAdmin before starting backend.'
+Write-Host 'Created backend/.env. Create database shipment_admin in pgAdmin before starting backend.'
 Write-Host 'Admin email: admin@shipment.local. Password: the one you just chose.'

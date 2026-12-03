@@ -82,6 +82,13 @@ func main() {
 		admin.GET("/orders/:id", handlers.GetOrder)
 	}
 
+	shipper := api.Group("/shipper")
+	shipper.Use(middleware.AuthRequired(), middleware.RequireRoles("Shipper"))
+	{
+		shipper.GET("/orders", handlers.ShipperOrders)
+		shipper.PATCH("/orders/:id/status", handlers.UpdateShipperOrderStatus)
+	}
+
 	port := getEnv("APP_PORT", "8080")
 	log.Printf("API đang chạy tại http://localhost:%s", port)
 	if err := router.Run(getEnv("APP_HOST", "127.0.0.1") + ":" + port); err != nil {

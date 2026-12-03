@@ -26,7 +26,7 @@ export default function Dashboard() {
     { title:'Tổng vận đơn', value:data.orders, icon:<ContainerOutlined />, color:'#2563eb', bg:'#eff6ff' },
     { title:'Tài khoản', value:data.users, icon:<UserOutlined />, color:'#7c3aed', bg:'#f5f3ff' },
     { title:'Shop đang quản lý', value:data.shops, icon:<ShopOutlined />, color:'#0891b2', bg:'#ecfeff' },
-    { title:'Shipper', value:data.shippers, icon:<CarOutlined />, color:'#ea580c', bg:'#fff7ed' },
+    { title:'Nhân viên vận chuyển', value:data.shippers, icon:<CarOutlined />, color:'#ea580c', bg:'#fff7ed' },
     { title:'Kho hoạt động', value:data.warehouses, icon:<HomeOutlined />, color:'#16a34a', bg:'#f0fdf4' }
   ] : []
 

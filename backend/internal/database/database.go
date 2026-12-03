@@ -24,7 +24,7 @@ func env(key, fallback string) string {
 
 func Connect() error {
 	port, _ := strconv.Atoi(env("DB_PORT", "5432"))
-	dsnURL := &url.URL{Scheme: "postgres", Host: fmt.Sprintf("%s:%d", env("DB_HOST", "localhost"), port), User: url.UserPassword(env("DB_USER", "postgres"), os.Getenv("DB_PASSWORD")), Path: "/" + env("DB_NAME", "shipment_admin_v2")}
+	dsnURL := &url.URL{Scheme: "postgres", Host: fmt.Sprintf("%s:%d", env("DB_HOST", "localhost"), port), User: url.UserPassword(env("DB_USER", "postgres"), os.Getenv("DB_PASSWORD")), Path: "/" + env("DB_NAME", "shipment_admin")}
 	params := url.Values{}
 	params.Set("sslmode", env("DB_SSLMODE", "disable"))
 	dsnURL.RawQuery = params.Encode()

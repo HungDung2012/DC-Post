@@ -6,6 +6,8 @@ export type CurrentUser = {
   user_id: number
   full_name: string
   email: string
+  phone?: string
+  address?: string
   status: string
   roles: { role_id: number; role_name: string }[]
 }
@@ -13,39 +15,55 @@ export type CurrentUser = {
 type AuthContextValue = {
   user: CurrentUser | null
   loading: boolean
-  login: (email: string, password: string) => Promise<void>
+  login: (email: string, password: string) => Promise<CurrentUser>
   logout: () => void
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
+const TOKEN_KEY = 'shipment_token'
+const USER_KEY = 'shipment_user'
+const canUseSystem = (user: CurrentUser) =>
+  user.roles?.some(role => role.role_name === 'Admin' || role.role_name === 'Shipper') ?? false
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<CurrentUser | null>(() => {
-    const raw = localStorage.getItem('shipment_admin_user')
+    const raw = localStorage.getItem(USER_KEY)
     try { return raw ? JSON.parse(raw) as CurrentUser : null } catch { return null }
   })
-  const [loading, setLoading] = useState(!!localStorage.getItem('shipment_admin_token'))
+  const [loading, setLoading] = useState(!!localStorage.getItem(TOKEN_KEY))
+
   useEffect(() => {
-    if (!localStorage.getItem('shipment_admin_token')) return
-    api.get('/auth/me').then(r=>{
-      const u = r.data.data as CurrentUser
-      if (!u.roles?.some(x=>x.role_name==='Admin')) { localStorage.removeItem('shipment_admin_token'); localStorage.removeItem('shipment_admin_user'); setUser(null); return }
-      setUser(u); localStorage.setItem('shipment_admin_user', JSON.stringify(u))
-    }).catch(()=>{setUser(null);localStorage.removeItem('shipment_admin_token');localStorage.removeItem('shipment_admin_user')}).finally(()=>setLoading(false))
-  },[])
+    if (!localStorage.getItem(TOKEN_KEY)) return
+    api.get('/auth/me').then(response => {
+      const currentUser = response.data.data as CurrentUser
+      if (!canUseSystem(currentUser)) {
+        localStorage.removeItem(TOKEN_KEY)
+        localStorage.removeItem(USER_KEY)
+        setUser(null)
+        return
+      }
+      setUser(currentUser)
+      localStorage.setItem(USER_KEY, JSON.stringify(currentUser))
+    }).catch(() => {
+      setUser(null)
+      localStorage.removeItem(TOKEN_KEY)
+      localStorage.removeItem(USER_KEY)
+    }).finally(() => setLoading(false))
+  }, [])
 
   const login = async (email: string, password: string) => {
     const response = await api.post('/auth/login', { email, password })
-    const { token, user: currentUser } = response.data
-    if (!currentUser.roles?.some((r: {role_name:string})=>r.role_name==='Admin')) throw new Error('Không có quyền quản trị')
-    localStorage.setItem('shipment_admin_token', token)
-    localStorage.setItem('shipment_admin_user', JSON.stringify(currentUser))
+    const { token, user: currentUser } = response.data as { token: string; user: CurrentUser }
+    if (!canUseSystem(currentUser)) throw new Error('Tài khoản chưa được cấp quyền truy cập hệ thống')
+    localStorage.setItem(TOKEN_KEY, token)
+    localStorage.setItem(USER_KEY, JSON.stringify(currentUser))
     setUser(currentUser)
+    return currentUser
   }
 
   const logout = () => {
-    localStorage.removeItem('shipment_admin_token')
-    localStorage.removeItem('shipment_admin_user')
+    localStorage.removeItem(TOKEN_KEY)
+    localStorage.removeItem(USER_KEY)
     setUser(null)
     window.location.href = '/login'
   }

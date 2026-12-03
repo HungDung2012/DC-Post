@@ -8,7 +8,7 @@ import { useAuth } from '../auth/AuthContext'
 const { Sider, Header, Content } = Layout
 const groups = [
   { label:'Chính', items:[{key:'/',icon:<HomeOutlined/>,label:'Tổng quan'}, {key:'/orders',icon:<ContainerOutlined/>,label:'Quản lý vận đơn'}, {key:'/statistics',icon:<BarChartOutlined/>,label:'Báo cáo thống kê'}]},
-  { label:'Quản lý vận hành', items:[{key:'/shops',icon:<ShopOutlined/>,label:'Quản lý Shop'}, {key:'/shippers',icon:<CarOutlined/>,label:'Quản lý Shipper'}, {key:'/warehouses',icon:<InboxOutlined/>,label:'Quản lý kho'}]},
+  { label:'Quản lý vận hành', items:[{key:'/shops',icon:<ShopOutlined/>,label:'Quản lý Shop'}, {key:'/shippers',icon:<CarOutlined/>,label:'Nhân viên vận chuyển'}, {key:'/warehouses',icon:<InboxOutlined/>,label:'Quản lý kho'}]},
   { label:'Hệ thống', items:[{key:'/users',icon:<TeamOutlined/>,label:'Quản lý tài khoản'}, {key:'/roles',icon:<SafetyCertificateOutlined/>,label:'Phân quyền người dùng'}, {key:'/profile',icon:<UserOutlined/>,label:'Tài khoản của tôi'}]}
 ]
 const links=groups.flatMap(group=>group.items)
