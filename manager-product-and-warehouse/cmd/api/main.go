@@ -53,7 +53,7 @@ func run(ctx context.Context) error {
 	payments := postgres.NewPaymentRepository(pool)
 	shipments := postgres.NewShipmentRepository(pool)
 
-	router := delivery.NewRouter(cfg.JWTSecret,
+	router := delivery.NewRouter(cfg.JWTSecret, cfg.InternalAPIKey,
 		handler.NewProductHandler(usecase.NewProductUsecase(products)),
 		handler.NewWarehouseHandler(usecase.NewWarehouseUsecase(warehouses, products, tx)),
 		handler.NewOrderHandler(usecase.NewOrderUsecase(orders, payments, warehouses, products, shipments, tx)),

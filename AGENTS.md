@@ -8,6 +8,10 @@ Before implementing or editing any code, you MUST read and follow:
 - `.agents/skills/verification-before-completion/SKILL.md` (Run `go test ./...` and confirm fresh passing output before claiming done)
 - `.agents/skills/systematic-debugging/SKILL.md` (Whenever a test or build fails)
 
+## Scope Guard & Context Retention (Mandatory)
+- **Single Source of Truth:** Before designing, planning, or implementing ANY change, you MUST read `manager-product-and-warehouse/docs/00_Project_Context_And_Scope_Guard.md`.
+- **Strict Rejection Rule:** If a user request asks for features **outside** the 2 Visual Paradigm modules (`quanlydonhang` + `quanlykho` + agreed `Customer-service` integration bridges) — such as Shipper (`vanchuyendonhang`), Auth/User/Shop management, VNPay/Pricing, or unconfirmed scope creep — you MUST **STOP, REJECT, and WARN the user** that it is out of context before writing any code.
+
 ## Strict Microservice Scope & Boundaries
 1. **Folder Boundary:** ALL source code (Backend Go + Frontend React), tests, migrations, Docker files, and config MUST live inside `manager-product-and-warehouse/` (Backend at root of `manager-product-and-warehouse/`, Frontend inside `manager-product-and-warehouse/frontend/`). Never modify files outside `manager-product-and-warehouse/` unless explicitly instructed.
 2. **Database Rules (Shared PostgreSQL `dc_post`):**

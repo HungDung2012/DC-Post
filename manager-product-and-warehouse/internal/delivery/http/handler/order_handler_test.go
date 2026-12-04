@@ -30,7 +30,7 @@ func (m orderMock) ConfirmPayment(_ context.Context, actor usecase.Actor, id int
 }
 
 func TestOrderRoutes(t *testing.T) {
-	router := delivery.NewRouter(jwtSecret, handler.NewProductHandler(nil), handler.NewWarehouseHandler(nil), handler.NewOrderHandler(orderMock{t: t}), handler.NewShipmentHandler(nil))
+	router := delivery.NewRouter(jwtSecret, "", handler.NewProductHandler(nil), handler.NewWarehouseHandler(nil), handler.NewOrderHandler(orderMock{t: t}), handler.NewShipmentHandler(nil))
 	for _, route := range []struct{ method, path string }{
 		{"GET", "/orders"}, {"GET", "/orders/501"}, {"GET", "/orders/501/status-history"}, {"POST", "/orders/501/cancel"},
 	} {

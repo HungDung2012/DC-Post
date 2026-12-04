@@ -79,7 +79,7 @@ func (uc *ShipmentUsecase) CreateShipment(ctx context.Context, actor Actor, req 
 		if err != nil {
 			return err
 		}
-		shipment := domain.Shipment{OrderID: order.ID, TrackingCode: codegen.NewTrackingCode(time.Now().UTC()),
+		shipment := domain.Shipment{OrderID: &order.ID, SourceType: domain.ShipmentSourceOrder, TrackingCode: codegen.NewTrackingCode(time.Now().UTC()),
 			ShipperID: req.ShipperID, StatusID: status.ID, CurrentWarehouseID: &order.WarehouseID}
 		if order.PaymentMethod == domain.PaymentMethodCOD {
 			payment, err := uc.payments.GetPaymentByOrderID(ctx, order.ID)
@@ -133,7 +133,7 @@ func (uc *ShipmentUsecase) ScanTrackingEvent(ctx context.Context, actor Actor, i
 		if req.WarehouseID == nil {
 			return result, apperror.ErrInvalidRequest
 		}
-	case domain.ShipmentStatusInTransit, domain.ShipmentStatusOutForDelivery, domain.ShipmentStatusDelivered:
+	case domain.ShipmentStatusInTransit, domain.ShipmentStatusOutForDelivery, domain.ShipmentStatusDelivered, domain.ShipmentStatusDeliveryFailed:
 	default:
 		return result, apperror.ErrInvalidStatusTransition
 	}
@@ -144,23 +144,40 @@ func (uc *ShipmentUsecase) ScanTrackingEvent(ctx context.Context, actor Actor, i
 		if err != nil {
 			return err
 		}
-		order, err := uc.orders.GetByIDForUpdate(ctx, shipment.OrderID)
-		if err != nil {
-			return err
+		var order *domain.Order
+		if shipment.OrderID != nil {
+			order, err = uc.orders.GetByIDForUpdate(ctx, *shipment.OrderID)
+			if err != nil {
+				return err
+			}
 		}
 		shipment, err = uc.shipments.GetByIDForUpdate(ctx, id)
 		if err != nil {
 			return err
 		}
 
+		current, err := uc.shipments.GetStatusByID(ctx, shipment.StatusID)
+		if err != nil {
+			return err
+		}
+		if order == nil && current.Code == domain.ShipmentStatusCancelled {
+			return apperror.ErrInvalidStatusTransition
+		}
+
 		// Scans belong to the warehouse receiving them. If no destination is
 		// supplied, authorize at the last known warehouse or the order's origin.
-		scanWarehouse := order.WarehouseID
+		var scanWarehouse int
+		if order != nil {
+			scanWarehouse = order.WarehouseID
+		}
 		if shipment.CurrentWarehouseID != nil {
 			scanWarehouse = *shipment.CurrentWarehouseID
 		}
 		if req.WarehouseID != nil {
 			scanWarehouse = *req.WarehouseID
+		}
+		if scanWarehouse == 0 {
+			return apperror.ErrInvalidRequest
 		}
 		if err := checkStaffWarehouse(ctx, uc.warehouses, actor, scanWarehouse); err != nil {
 			return err
@@ -174,42 +191,37 @@ func (uc *ShipmentUsecase) ScanTrackingEvent(ctx context.Context, actor Actor, i
 			}
 		}
 
-		current, err := uc.shipments.GetStatusByID(ctx, shipment.StatusID)
-		if err != nil {
-			return err
+		if order != nil {
+			orderStatus, err := uc.orders.GetStatusByID(ctx, order.StatusID)
+			if err != nil {
+				return err
+			}
+			if orderStatus.Code != domain.StatusShipping {
+				return apperror.ErrInvalidStatusTransition
+			}
 		}
-		orderStatus, err := uc.orders.GetStatusByID(ctx, order.StatusID)
-		if err != nil {
-			return err
-		}
-		if current.Code == domain.ShipmentStatusDelivered || current.Code == domain.ShipmentStatusReturned || orderStatus.Code != domain.StatusShipping {
+		if current.Code == domain.ShipmentStatusDelivered || current.Code == domain.ShipmentStatusReturned ||
+			current.Code == domain.ShipmentStatusCancelled {
 			return apperror.ErrInvalidStatusTransition
 		}
 		status, err := uc.shipments.GetStatusByCode(ctx, req.StatusCode)
 		if err != nil {
 			return err
 		}
-		event := domain.ShipmentTrackingEvent{ShipmentID: id, StatusID: status.ID, WarehouseID: req.WarehouseID, FromWarehouseID: req.FromWarehouseID, ScannedBy: actor.UserID}
+		eventWarehouse := req.WarehouseID
+		if order == nil {
+			eventWarehouse = &scanWarehouse
+		}
+		event := domain.ShipmentTrackingEvent{ShipmentID: id, StatusID: status.ID, WarehouseID: eventWarehouse, FromWarehouseID: req.FromWarehouseID, ScannedBy: actor.UserID}
 		if err := uc.shipments.CreateTrackingEvent(ctx, &event); err != nil {
 			return err
 		}
-		shipment.StatusID, shipment.CurrentWarehouseID = status.ID, req.WarehouseID
-		switch status.Code {
-		case domain.ShipmentStatusDelivered:
+		shipment.StatusID, shipment.CurrentWarehouseID = status.ID, eventWarehouse
+		if status.Code == domain.ShipmentStatusDelivered {
 			shipment.DeliveredAt = &event.ScannedAt
-			if _, err := transitionOrder(ctx, uc.orders, *order, domain.StatusDelivered, actor.UserID); err != nil {
-				return err
-			}
-			if order.PaymentMethod == domain.PaymentMethodCOD {
-				if err := uc.markCODPaid(ctx, order.ID, event.ScannedAt); err != nil {
-					return err
-				}
-			}
-		case domain.ShipmentStatusReturned:
-			if err := uc.restockShipment(ctx, *shipment, *req.WarehouseID, actor.UserID); err != nil {
-				return err
-			}
-			if _, err := transitionOrder(ctx, uc.orders, *order, domain.StatusReturned, actor.UserID); err != nil {
+		}
+		if order != nil {
+			if err := uc.applyOrderScan(ctx, *order, *shipment, event, status.Code); err != nil {
 				return err
 			}
 		}
@@ -223,6 +235,25 @@ func (uc *ShipmentUsecase) ScanTrackingEvent(ctx context.Context, actor Actor, i
 		return dto.TrackingEventResponse{}, err
 	}
 	return result, nil
+}
+
+func (uc *ShipmentUsecase) applyOrderScan(ctx context.Context, order domain.Order, shipment domain.Shipment, event domain.ShipmentTrackingEvent, statusCode string) error {
+	switch statusCode {
+	case domain.ShipmentStatusDelivered:
+		if _, err := transitionOrder(ctx, uc.orders, order, domain.StatusDelivered, event.ScannedBy); err != nil {
+			return err
+		}
+		if order.PaymentMethod == domain.PaymentMethodCOD {
+			return uc.markCODPaid(ctx, order.ID, event.ScannedAt)
+		}
+	case domain.ShipmentStatusReturned:
+		if err := uc.restockShipment(ctx, shipment, order.ID, *event.WarehouseID, event.ScannedBy); err != nil {
+			return err
+		}
+		_, err := transitionOrder(ctx, uc.orders, order, domain.StatusReturned, event.ScannedBy)
+		return err
+	}
+	return nil
 }
 
 func (uc *ShipmentUsecase) markCODPaid(ctx context.Context, orderID int, paidAt time.Time) error {
@@ -241,8 +272,8 @@ func (uc *ShipmentUsecase) markCODPaid(ctx context.Context, orderID int, paidAt 
 	}
 }
 
-func (uc *ShipmentUsecase) restockShipment(ctx context.Context, s domain.Shipment, warehouseID, userID int) error {
-	ordered, err := uc.orders.ListItems(ctx, s.OrderID)
+func (uc *ShipmentUsecase) restockShipment(ctx context.Context, s domain.Shipment, orderID, warehouseID, userID int) error {
+	ordered, err := uc.orders.ListItems(ctx, orderID)
 	if err != nil {
 		return err
 	}
@@ -269,6 +300,35 @@ func (uc *ShipmentUsecase) restockShipment(ctx context.Context, s domain.Shipmen
 	return moveOrderStock(ctx, uc.warehouses, warehouseID, userID, quantities, domain.TxTypeReturn, &s.ID)
 }
 
+func (uc *ShipmentUsecase) GetPublicTracking(ctx context.Context, code string) (dto.PublicShipmentTrackingResponse, error) {
+	code = strings.TrimSpace(code)
+	if !validCatalogText(code) {
+		return dto.PublicShipmentTrackingResponse{}, apperror.ErrInvalidRequest
+	}
+	tracking, err := uc.shipments.GetPublicTracking(ctx, code)
+	if err != nil {
+		return dto.PublicShipmentTrackingResponse{}, err
+	}
+	result := dto.PublicShipmentTrackingResponse{
+		TrackingCode: tracking.TrackingCode, CurrentStatus: tracking.CurrentStatus,
+		CurrentStatusName: tracking.CurrentStatusName, UpdatedAt: tracking.UpdatedAt, DeliveredAt: tracking.DeliveredAt,
+		Events: make([]dto.PublicTrackingEventResponse, 0, len(tracking.Events)),
+	}
+	if warehouse := tracking.CurrentWarehouse; warehouse != nil {
+		result.CurrentWarehouse = &dto.PublicWarehouseLocation{WarehouseName: warehouse.Name, Address: warehouse.Address}
+	}
+	for _, event := range tracking.Events {
+		var area string
+		if warehouse := event.Warehouse; warehouse != nil {
+			area = warehouse.Name + ", " + warehouse.Address
+		}
+		result.Events = append(result.Events, dto.PublicTrackingEventResponse{
+			StatusCode: event.StatusCode, StatusName: event.StatusName, Area: area, OccurredAt: event.OccurredAt,
+		})
+	}
+	return result, nil
+}
+
 func (uc *ShipmentUsecase) GetShipmentByTrackingCode(ctx context.Context, actor Actor, code string) (dto.ShipmentTrackingResponse, error) {
 	var result dto.ShipmentTrackingResponse
 	if err := requireOrderRole(actor); err != nil {
@@ -282,7 +342,10 @@ func (uc *ShipmentUsecase) GetShipmentByTrackingCode(ctx context.Context, actor 
 	if err != nil {
 		return result, err
 	}
-	order, err := uc.orders.GetByID(ctx, shipment.OrderID)
+	if shipment.OrderID == nil {
+		return result, apperror.ErrResourceNotFound
+	}
+	order, err := uc.orders.GetByID(ctx, *shipment.OrderID)
 	if err != nil {
 		return result, err
 	}
@@ -330,7 +393,7 @@ func (uc *ShipmentUsecase) GetShipmentByTrackingCode(ctx context.Context, actor 
 }
 
 func shipmentResponse(s domain.Shipment, status domain.ShipmentStatus) dto.ShipmentResponse {
-	return dto.ShipmentResponse{ShipmentID: s.ID, OrderID: s.OrderID, TrackingCode: s.TrackingCode, ShipperID: s.ShipperID,
+	return dto.ShipmentResponse{ShipmentID: s.ID, OrderID: *s.OrderID, TrackingCode: s.TrackingCode, ShipperID: s.ShipperID,
 		Status: statusResponse(status.ID, status.Code, status.Name), CurrentWarehouseID: s.CurrentWarehouseID, CODAmount: float64(s.CODAmount) / 100, DeliveredAt: s.DeliveredAt}
 }
 func trackingEventResponse(e domain.ShipmentTrackingEvent, s domain.ShipmentStatus) dto.TrackingEventResponse {

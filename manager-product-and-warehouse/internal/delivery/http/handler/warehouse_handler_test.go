@@ -2,6 +2,7 @@ package handler_test
 
 import (
 	"context"
+	"net/http"
 	"testing"
 
 	delivery "dc-post/manager-product-and-warehouse/internal/delivery/http"
@@ -9,11 +10,24 @@ import (
 	"dc-post/manager-product-and-warehouse/internal/dto"
 	"dc-post/manager-product-and-warehouse/internal/usecase"
 	"dc-post/manager-product-and-warehouse/pkg/apperror"
+	"github.com/gin-gonic/gin"
 )
 
 type warehouseMock struct {
 	handler.WarehouseService
 	t *testing.T
+}
+
+func (m warehouseMock) ListDropOffWarehouses(context.Context) ([]dto.DropOffWarehouseResponse, error) {
+	return []dto.DropOffWarehouseResponse{{WarehouseID: 3, WarehouseName: "Central Office", Address: "10 Central Street"}}, nil
+}
+
+func TestListDropOffWarehousesWithoutJWT(t *testing.T) {
+	router := gin.New()
+	path := "/api/v1/public/warehouses/drop-off"
+	router.GET(path, handler.NewWarehouseHandler(warehouseMock{t: t}).ListDropOffWarehouses)
+	expectResponse(t, request(t, router, http.MethodGet, path, "", ""), http.StatusOK,
+		`"data":[{"warehouse_id":3,"warehouse_name":"Central Office","address":"10 Central Street"}]`)
 }
 
 func (m warehouseMock) AdjustStock(_ context.Context, actor usecase.Actor, req dto.AdjustStockReq) (dto.StockChangeResponse, error) {
@@ -38,7 +52,7 @@ func (m warehouseMock) RemoveStaff(_ context.Context, actor usecase.Actor, id, u
 }
 
 func TestWarehouseRoutes(t *testing.T) {
-	router := delivery.NewRouter(jwtSecret, handler.NewProductHandler(nil), handler.NewWarehouseHandler(warehouseMock{t: t}), handler.NewOrderHandler(nil), handler.NewShipmentHandler(nil))
+	router := delivery.NewRouter(jwtSecret, "", handler.NewProductHandler(nil), handler.NewWarehouseHandler(warehouseMock{t: t}), handler.NewOrderHandler(nil), handler.NewShipmentHandler(nil))
 	for _, route := range []struct{ method, path string }{
 		{"POST", "/warehouses"}, {"PUT", "/warehouses/3"}, {"POST", "/warehouses/3/staff"}, {"DELETE", "/warehouses/3/staff/19"},
 	} {

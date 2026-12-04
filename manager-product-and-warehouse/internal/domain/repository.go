@@ -54,7 +54,9 @@ type WarehouseRepository interface {
 	CreateWarehouse(ctx context.Context, warehouse *Warehouse) error
 	GetWarehouseByID(ctx context.Context, id int) (*Warehouse, error)
 	ListWarehouses(ctx context.Context, page Page) ([]Warehouse, int, error)
-	UpdateWarehouse(ctx context.Context, warehouse *Warehouse) error
+	ListDropOffWarehouses(ctx context.Context) ([]Warehouse, error)
+	// UpdateWarehouse preserves the stored drop-off flag when isDropOff is nil.
+	UpdateWarehouse(ctx context.Context, warehouse *Warehouse, isDropOff *bool) error
 
 	AssignStaff(ctx context.Context, staff WarehouseStaff) error
 	RemoveStaff(ctx context.Context, staff WarehouseStaff) error
@@ -100,6 +102,15 @@ type ShipmentRepository interface {
 	GetByIDForUpdate(ctx context.Context, id int) (*Shipment, error)
 	GetByOrderID(ctx context.Context, orderID int) (*Shipment, error)
 	GetByTrackingCode(ctx context.Context, trackingCode string) (*Shipment, error)
+	GetByTrackingCodeForUpdate(ctx context.Context, trackingCode string) (*Shipment, error)
+	CreateParcelDetail(ctx context.Context, detail *CustomerParcelDetail) error
+	// GetSubmissionByKeyForUpdate serializes submissions sharing the key,
+	// including before the first submission record exists.
+	GetSubmissionByKeyForUpdate(ctx context.Context, key string) (*ShipmentIdempotencyRecord, error)
+	GetIdempotencyRecord(ctx context.Context, opType, trackingCode, key string) (*ShipmentIdempotencyRecord, error)
+	CreateIdempotencyRecord(ctx context.Context, record *ShipmentIdempotencyRecord) error
+	CountByExternalCustomerStatus(ctx context.Context, customerID int64, from, before *time.Time) (map[string]int64, error)
+	GetPublicTracking(ctx context.Context, trackingCode string) (PublicShipmentTracking, error)
 	Update(ctx context.Context, shipment *Shipment) error
 	GetStatusByID(ctx context.Context, id int) (*ShipmentStatus, error)
 	GetStatusByCode(ctx context.Context, code string) (*ShipmentStatus, error)

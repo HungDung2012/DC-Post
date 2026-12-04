@@ -9,6 +9,7 @@ import (
 type WarehouseReq struct {
 	WarehouseName string `json:"warehouse_name" binding:"required,max=255"`
 	Address       string `json:"address" binding:"required,max=255"`
+	IsDropOff     *bool  `json:"is_drop_off"`
 }
 
 type WarehouseListQuery struct {
@@ -27,7 +28,14 @@ type WarehouseSummary struct {
 
 type WarehouseResponse struct {
 	WarehouseSummary
-	Address string `json:"address"`
+	Address   string `json:"address"`
+	IsDropOff bool   `json:"is_drop_off"`
+}
+
+type DropOffWarehouseResponse struct {
+	WarehouseID   int    `json:"warehouse_id"`
+	WarehouseName string `json:"warehouse_name"`
+	Address       string `json:"address"`
 }
 
 type InventoryListQuery struct {

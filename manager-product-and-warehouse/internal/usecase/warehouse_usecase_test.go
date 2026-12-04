@@ -58,13 +58,88 @@ func (m *warehouseMemory) CreateWarehouse(_ context.Context, warehouse *domain.W
 	return nil
 }
 
-func (m *warehouseMemory) UpdateWarehouse(_ context.Context, warehouse *domain.Warehouse) error {
+func (m *warehouseMemory) UpdateWarehouse(_ context.Context, warehouse *domain.Warehouse, isDropOff *bool) error {
+	warehouse.IsDropOff = m.warehouses[warehouse.ID].IsDropOff
+	if isDropOff != nil {
+		warehouse.IsDropOff = *isDropOff
+	}
 	m.warehouses[warehouse.ID] = *warehouse
 	return nil
 }
 
 func (m *warehouseMemory) ListWarehouses(_ context.Context, page domain.Page) ([]domain.Warehouse, int, error) {
 	return []domain.Warehouse{m.warehouses[page.Offset+1]}, len(m.warehouses), nil
+}
+
+func (m *warehouseMemory) ListDropOffWarehouses(_ context.Context) ([]domain.Warehouse, error) {
+	var warehouses []domain.Warehouse
+	for _, warehouse := range m.warehouses {
+		if warehouse.IsDropOff {
+			warehouses = append(warehouses, warehouse)
+		}
+	}
+	return warehouses, nil
+}
+
+func TestCreateWarehouseDropOffDefaultAndExplicitFalse(t *testing.T) {
+	disabled := false
+	for _, tc := range []struct {
+		name string
+		flag *bool
+		want bool
+	}{
+		{"omitted", nil, true},
+		{"disabled", &disabled, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			uc, repo := warehouseFixture()
+			got, err := uc.CreateWarehouse(t.Context(), Actor{UserID: 1, Role: RoleAdmin}, dto.WarehouseReq{
+				WarehouseName: "Central Post Office", Address: "10 Central Street", IsDropOff: tc.flag,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved, ok := repo.warehouses[got.WarehouseID]
+			if !ok || saved.IsDropOff != tc.want || got.IsDropOff != tc.want {
+				t.Fatalf("saved=%+v response=%+v, want is_drop_off=%t", saved, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestListDropOffWarehouses(t *testing.T) {
+	uc, repo := warehouseFixture()
+	repo.warehouses = map[int]domain.Warehouse{
+		1: {ID: 1, Name: "Central Post Office", Address: "10 Central Street", IsDropOff: true},
+		2: {ID: 2, Name: "Storage Only", Address: "20 Central Street"},
+	}
+	got, err := uc.ListDropOffWarehouses(t.Context())
+	want := dto.DropOffWarehouseResponse{WarehouseID: 1, WarehouseName: "Central Post Office", Address: "10 Central Street"}
+	if err != nil || len(got) != 1 || got[0] != want {
+		t.Fatalf("got %+v, %v, want %+v", got, err, want)
+	}
+	delete(repo.warehouses, 1)
+	got, err = uc.ListDropOffWarehouses(t.Context())
+	if err != nil || got == nil || len(got) != 0 {
+		t.Fatalf("got %+v, %v, want an empty non-nil slice", got, err)
+	}
+}
+
+func TestUpdateWarehousePreservesDropOffWhenOmitted(t *testing.T) {
+	uc, repo := warehouseFixture()
+	repo.warehouses[1] = domain.Warehouse{ID: 1, Name: "Storage", Address: "10 Central Street"}
+	actor := Actor{UserID: 1, Role: RoleAdmin}
+	req := dto.WarehouseReq{WarehouseName: "Renamed Storage", Address: "20 Central Street"}
+	got, err := uc.UpdateWarehouse(t.Context(), actor, 1, req)
+	if err != nil || got.IsDropOff || repo.warehouses[1].IsDropOff || got.WarehouseName != req.WarehouseName {
+		t.Fatalf("update should rename the warehouse and preserve false: %+v, %v", got, err)
+	}
+	enabled := true
+	req.IsDropOff = &enabled
+	got, err = uc.UpdateWarehouse(t.Context(), actor, 1, req)
+	if err != nil || !got.IsDropOff || !repo.warehouses[1].IsDropOff {
+		t.Fatalf("explicit true should enable drop-off: %+v, %v", got, err)
+	}
 }
 
 func (m *warehouseMemory) StaffUserExists(_ context.Context, id int) (bool, error) {
