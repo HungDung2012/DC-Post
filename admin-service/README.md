@@ -1,4 +1,4 @@
-::: {align="center"}
+<div align="center">
 # HỆ THỐNG QUẢN LÝ VẬN ĐƠN
 
 **Đồ án xây dựng hệ thống quản lý vận đơn với phân hệ quản trị và phân
@@ -523,7 +523,7 @@ qua giao diện quản trị trước khi thực hiện các bước tiếp theo
 
 ------------------------------------------------------------------------
 
-::: {align="center"}
+<div align="center">
 **ĐỒ ÁN: HỆ THỐNG QUẢN LÝ VẬN ĐƠN**
 
 Frontend: React · TypeScript · Vite · Ant Design
