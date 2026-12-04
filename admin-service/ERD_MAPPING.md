@@ -87,6 +87,10 @@ Việc tách riêng hai bảng giúp quản lý quá trình thanh toán và hoà
 
 ## 4. Các mối quan hệ giữa các bảng
 
+Các bảng trong cơ sở dữ liệu được liên kết với nhau thông qua khóa chính và khóa ngoại nhằm đảm bảo tính toàn vẹn và nhất quán dữ liệu.
+
+### 4.1. Quan hệ tài khoản và phân quyền
+
 | Bảng nguồn | Bảng đích | Khóa liên kết |
 |---|---|---|
 | users | user_roles | user_id |
@@ -95,23 +99,55 @@ Việc tách riêng hai bảng giúp quản lý quá trình thanh toán và hoà
 | users | shippers | user_id |
 | users | warehouse_staff | user_id |
 | warehouses | warehouse_staff | warehouse_id |
-| orders | order_items | order_id |
-| orders | order_status_history | order_id |
+
+### 4.2. Quan hệ quản lý vận đơn
+
+| Bảng nguồn | Bảng đích | Khóa liên kết |
+|---|---|---|
+| users | orders | customer_id |
 | order_statuses | orders | status_id |
+| orders | order_items | order_id |
+| products | order_items | product_id |
+| orders | order_status_history | order_id |
 | order_statuses | order_status_history | old_status_id, new_status_id |
 | users | order_status_history | changed_by |
+
+### 4.3. Quan hệ quản lý giao nhận
+
+| Bảng nguồn | Bảng đích | Khóa liên kết |
+|---|---|---|
 | orders | shipments | order_id |
 | users | shipments | shipper_id |
 | shipment_statuses | shipments | status_id |
+| warehouses | shipments | current_warehouse_id |
 | shipments | shipment_items | shipment_id |
+| order_items | shipment_items | order_item_id |
 | shipments | shipment_tracking_events | shipment_id |
 | shipment_statuses | shipment_tracking_events | status_id |
+| warehouses | shipment_tracking_events | warehouse_id, from_warehouse_id |
+| users | shipment_tracking_events | scanned_by |
+
+### 4.4. Quan hệ quản lý kho và tồn kho
+
+| Bảng nguồn | Bảng đích | Khóa liên kết |
+|---|---|---|
 | warehouses | inventory | warehouse_id |
 | products | inventory | product_id |
+| products | inventory_transactions | product_id |
+| warehouses | inventory_transactions | warehouse_id |
+| shipments | inventory_transactions | shipment_id |
+| users | inventory_transactions | performed_by |
+
+### 4.5. Quan hệ thanh toán và hoàn tiền
+
+| Bảng nguồn | Bảng đích | Khóa liên kết |
+|---|---|---|
 | orders | payments | order_id |
 | payments | refunds | payment_id |
 
-Các khóa ngoại giúp duy trì tính liên kết giữa dữ liệu tài khoản, vận đơn, giao nhận, kho hàng và thanh toán.
+Các quan hệ trên được triển khai bằng khóa ngoại trong PostgreSQL. Một số trường khóa ngoại được cho phép NULL để phù hợp với từng giai đoạn xử lý nghiệp vụ, chẳng hạn nhân viên vận chuyển chưa được phân công hoặc giao dịch tồn kho chưa gắn với một vận đơn cụ thể.
+
+Các bảng trung gian như `user_roles` và `warehouse_staff` hỗ trợ thiết lập quan hệ nhiều - nhiều giữa tài khoản với vai trò và giữa nhân viên với kho hàng.
 
 ## 5. Các quy tắc nghiệp vụ
 
