@@ -11,6 +11,7 @@ import (
 )
 
 type WarehouseService interface {
+	ListDropOffWarehouses(context.Context) ([]dto.DropOffWarehouseResponse, error)
 	CreateWarehouse(context.Context, usecase.Actor, dto.WarehouseReq) (dto.WarehouseResponse, error)
 	ListWarehouses(context.Context, usecase.Actor, dto.WarehouseListQuery) ([]dto.WarehouseResponse, int, error)
 	UpdateWarehouse(context.Context, usecase.Actor, int, dto.WarehouseReq) (dto.WarehouseResponse, error)
@@ -47,6 +48,11 @@ func (h *WarehouseHandler) ListWarehouses(c *gin.Context) {
 	}
 	result, total, err := h.service.ListWarehouses(c.Request.Context(), middleware.ActorFromContext(c), query)
 	respondPage(c, result, total, query.Page, query.Limit, err)
+}
+
+func (h *WarehouseHandler) ListDropOffWarehouses(c *gin.Context) {
+	result, err := h.service.ListDropOffWarehouses(c.Request.Context())
+	respond(c, result, err, http.StatusOK, "OK")
 }
 
 func (h *WarehouseHandler) UpdateWarehouse(c *gin.Context) {

@@ -12,9 +12,10 @@ const (
 )
 
 type Warehouse struct {
-	ID      int
-	Name    string
-	Address string
+	ID        int
+	Name      string
+	Address   string
+	IsDropOff bool
 }
 
 type WarehouseStaff struct {

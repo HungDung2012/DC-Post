@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -18,7 +19,65 @@ type uc01Shipments struct {
 	events   []domain.ShipmentTrackingEvent
 }
 
-var uc01ShipmentCodes = []string{"", "CREATED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERED", "RETURNED"}
+type publicTrackingStore struct {
+	ShipmentStore
+	tracking map[string]domain.PublicShipmentTracking
+}
+
+func (r publicTrackingStore) GetPublicTracking(_ context.Context, code string) (domain.PublicShipmentTracking, error) {
+	tracking, ok := r.tracking[code]
+	if !ok {
+		return domain.PublicShipmentTracking{}, apperror.ErrResourceNotFound
+	}
+	return tracking, nil
+}
+
+func TestGetPublicTracking(t *testing.T) {
+	deliveredAt := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	createdAt := deliveredAt.Add(-time.Hour)
+	for _, code := range []string{"ORDER-123", "CUSTOMER-PARCEL-123"} {
+		t.Run(code, func(t *testing.T) {
+			store := publicTrackingStore{tracking: map[string]domain.PublicShipmentTracking{
+				code: {
+					TrackingCode: code, CurrentStatus: "DELIVERED", CurrentStatusName: "Delivered",
+					UpdatedAt: deliveredAt, DeliveredAt: &deliveredAt,
+					CurrentWarehouse: &domain.PublicWarehouseLocation{Name: "Central Office", Address: "10 Central Street"},
+					Events: []domain.PublicTrackingEvent{
+						{StatusCode: "DELIVERED", StatusName: "Delivered", OccurredAt: deliveredAt},
+						{StatusCode: "CREATED", StatusName: "Created", OccurredAt: createdAt,
+							Warehouse: &domain.PublicWarehouseLocation{Name: "Dispatch Office", Address: "20 Dispatch Road"}},
+					},
+				},
+			}}
+			uc := NewShipmentUsecase(store, nil, nil, nil, nil)
+			got, err := uc.GetPublicTracking(t.Context(), " "+code+" ")
+			want := dto.PublicShipmentTrackingResponse{
+				TrackingCode: code, CurrentStatus: "DELIVERED", CurrentStatusName: "Delivered",
+				UpdatedAt: deliveredAt, DeliveredAt: &deliveredAt,
+				CurrentWarehouse: &dto.PublicWarehouseLocation{WarehouseName: "Central Office", Address: "10 Central Street"},
+				Events: []dto.PublicTrackingEventResponse{
+					{StatusCode: "DELIVERED", StatusName: "Delivered", OccurredAt: deliveredAt},
+					{StatusCode: "CREATED", StatusName: "Created", Area: "Dispatch Office, 20 Dispatch Road", OccurredAt: createdAt},
+				},
+			}
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("got %+v, %v, want %+v", got, err, want)
+			}
+		})
+	}
+}
+
+func TestGetPublicTrackingRejectsBlankAndUnknownCodes(t *testing.T) {
+	uc := NewShipmentUsecase(publicTrackingStore{}, nil, nil, nil, nil)
+	if _, err := uc.GetPublicTracking(t.Context(), " \t"); !errors.Is(err, apperror.ErrInvalidRequest) {
+		t.Fatalf("blank tracking code: %v", err)
+	}
+	if _, err := uc.GetPublicTracking(t.Context(), "unknown"); !errors.Is(err, apperror.ErrResourceNotFound) {
+		t.Fatalf("unknown tracking code: %v", err)
+	}
+}
+
+var uc01ShipmentCodes = []string{"", "CREATED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERED", "RETURNED", "DELIVERY_FAILED", "CANCELLED"}
 
 func (r *uc01Shipments) Create(_ context.Context, s *domain.Shipment) error {
 	s.ID = 70

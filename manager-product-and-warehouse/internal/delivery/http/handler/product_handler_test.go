@@ -76,7 +76,7 @@ func expectResponse(t *testing.T, rec *httptest.ResponseRecorder, status int, fr
 }
 
 func TestProductRoutes(t *testing.T) {
-	router := delivery.NewRouter(jwtSecret, handler.NewProductHandler(productMock{t: t}), handler.NewWarehouseHandler(nil), handler.NewOrderHandler(nil), handler.NewShipmentHandler(nil))
+	router := delivery.NewRouter(jwtSecret, "", handler.NewProductHandler(productMock{t: t}), handler.NewWarehouseHandler(nil), handler.NewOrderHandler(nil), handler.NewShipmentHandler(nil))
 	const body = `{"product_code":"P-1","product_name":"Box","unit_price":12.5}`
 	expectResponse(t, request(t, router, "GET", "/health", "", ""), 200, `"status":"ok"`)
 	expectResponse(t, request(t, router, "POST", "/api/v1/products", "", body), 401, "ERR_UNAUTHORIZED")

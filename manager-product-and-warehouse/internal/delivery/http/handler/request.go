@@ -17,11 +17,19 @@ func invalidRequest(c *gin.Context) {
 }
 
 func bindJSON[T any](c *gin.Context, payload *T) bool {
+	return decodeJSON(c, payload, false)
+}
+
+func decodeJSON[T any](c *gin.Context, payload *T, allowEmpty bool) bool {
 	const maxJSONBody = 1 << 20
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxJSONBody)
 	decoder := json.NewDecoder(c.Request.Body)
 	var value *T
-	if err := decoder.Decode(&value); err != nil || value == nil {
+	err := decoder.Decode(&value)
+	if allowEmpty && err == io.EOF {
+		return true
+	}
+	if err != nil || value == nil {
 		invalidRequest(c)
 		return false
 	}

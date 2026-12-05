@@ -18,6 +18,39 @@ func TestLoadDefaultsHTTPPort(t *testing.T) {
 	if got.HTTPPort != ":8082" || got.DBDSN != "postgres://localhost/dc_post" || got.JWTSecret != "test-secret" {
 		t.Fatal("configuration differs from the test environment and default port")
 	}
+	if got.InternalAPIKey != "" {
+		t.Fatal("internal API key should be empty when unset")
+	}
+}
+
+func TestLoadInternalAPIKeyFromEnvAndDotEnv(t *testing.T) {
+	prepareEnv(t)
+	t.Setenv("DB_DSN", "postgres://localhost/dc_post")
+	t.Setenv("JWT_SECRET", "test-secret")
+	if err := os.WriteFile(".env", []byte("INTERNAL_API_KEY=file-key\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		key  string
+	}{
+		{"dot env", "file-key"},
+		{"process override", "process-key"},
+		{"explicitly empty override", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.name != "dot env" {
+				t.Setenv("INTERNAL_API_KEY", tc.key)
+			}
+			got, err := Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.InternalAPIKey != tc.key {
+				t.Fatal("internal API key did not match the expected setting")
+			}
+		})
+	}
 }
 
 func TestLoadReadsDotEnvWithProcessEnvironmentPrecedence(t *testing.T) {
@@ -74,7 +107,7 @@ func TestLoadReportsMalformedDotEnv(t *testing.T) {
 func prepareEnv(t *testing.T) {
 	t.Helper()
 	t.Chdir(t.TempDir())
-	for _, key := range []string{"DB_DSN", "JWT_SECRET", "HTTP_PORT"} {
+	for _, key := range []string{"DB_DSN", "JWT_SECRET", "HTTP_PORT", "INTERNAL_API_KEY"} {
 		t.Setenv(key, "")
 		if err := os.Unsetenv(key); err != nil {
 			t.Fatal(err)

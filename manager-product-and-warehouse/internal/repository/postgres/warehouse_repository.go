@@ -22,25 +22,25 @@ func NewWarehouseRepository(pool *pgxpool.Pool) *WarehouseRepository {
 	return &WarehouseRepository{pool: pool}
 }
 
-const warehouseColumns = "warehouse_id, warehouse_name, address"
+const warehouseColumns = "warehouse_id, warehouse_name, address, is_drop_off"
 
 func scanWarehouse(row pgx.CollectableRow) (domain.Warehouse, error) {
 	var w domain.Warehouse
-	err := row.Scan(&w.ID, &w.Name, &w.Address)
+	err := row.Scan(&w.ID, &w.Name, &w.Address, &w.IsDropOff)
 	return w, err
 }
 
 func (r *WarehouseRepository) CreateWarehouse(ctx context.Context, w *domain.Warehouse) error {
 	return GetQuerier(ctx, r.pool).QueryRow(ctx, `
-		INSERT INTO warehouses (warehouse_name, address) VALUES ($1, $2)
-		RETURNING warehouse_id`, w.Name, w.Address).Scan(&w.ID)
+		INSERT INTO warehouses (warehouse_name, address, is_drop_off) VALUES ($1, $2, $3)
+		RETURNING warehouse_id`, w.Name, w.Address, w.IsDropOff).Scan(&w.ID)
 }
 
 func (r *WarehouseRepository) GetWarehouseByID(ctx context.Context, id int) (*domain.Warehouse, error) {
 	var w domain.Warehouse
 	err := GetQuerier(ctx, r.pool).QueryRow(ctx,
 		"SELECT "+warehouseColumns+" FROM warehouses WHERE warehouse_id = $1", id).
-		Scan(&w.ID, &w.Name, &w.Address)
+		Scan(&w.ID, &w.Name, &w.Address, &w.IsDropOff)
 	if err != nil {
 		return nil, repositoryRowError(err)
 	}
@@ -51,13 +51,21 @@ func (r *WarehouseRepository) ListWarehouses(ctx context.Context, page domain.Pa
 	return queryPage(ctx, GetQuerier(ctx, r.pool), warehouseColumns, " FROM warehouses", "warehouse_id", page, scanWarehouse)
 }
 
-func (r *WarehouseRepository) UpdateWarehouse(ctx context.Context, w *domain.Warehouse) error {
-	tag, err := GetQuerier(ctx, r.pool).Exec(ctx, `
-		UPDATE warehouses SET warehouse_name = $2, address = $3 WHERE warehouse_id = $1`, w.ID, w.Name, w.Address)
-	if err == nil && tag.RowsAffected() == 0 {
-		return apperror.ErrResourceNotFound
+func (r *WarehouseRepository) ListDropOffWarehouses(ctx context.Context) ([]domain.Warehouse, error) {
+	rows, err := GetQuerier(ctx, r.pool).Query(ctx,
+		"SELECT "+warehouseColumns+" FROM warehouses WHERE is_drop_off = TRUE ORDER BY warehouse_id")
+	if err != nil {
+		return nil, err
 	}
-	return err
+	return pgx.CollectRows(rows, scanWarehouse)
+}
+
+func (r *WarehouseRepository) UpdateWarehouse(ctx context.Context, w *domain.Warehouse, isDropOff *bool) error {
+	err := GetQuerier(ctx, r.pool).QueryRow(ctx, `
+		UPDATE warehouses SET warehouse_name = $2, address = $3, is_drop_off = COALESCE($4, is_drop_off)
+		WHERE warehouse_id = $1 RETURNING is_drop_off`, w.ID, w.Name, w.Address, isDropOff).
+		Scan(&w.IsDropOff)
+	return repositoryRowError(err)
 }
 
 // StaffUserExists checks the user reference in the shared identity table.
