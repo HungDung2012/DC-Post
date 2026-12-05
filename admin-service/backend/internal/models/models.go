@@ -33,14 +33,15 @@ type Shop struct {
 }
 
 type Shipper struct {
-	ShipperID    uint      `gorm:"primaryKey;column:shipper_id" json:"shipper_id"`
-	UserID       uint      `gorm:"uniqueIndex;not null" json:"user_id"`
-	Area         string    `gorm:"size:255" json:"area"`
-	VehiclePlate string    `gorm:"size:50" json:"vehicle_plate"`
-	Notes        string    `gorm:"type:text" json:"notes"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
-	User         User      `gorm:"belongsTo:User;foreignKey:UserID;references:UserID" json:"user,omitempty"`
+	ShipperID      uint      `gorm:"primaryKey;column:shipper_id" json:"shipper_id"`
+	UserID         uint      `gorm:"uniqueIndex;not null" json:"user_id"`
+	Area           string    `gorm:"size:255" json:"area"`
+	VehiclePlate   string    `gorm:"size:50" json:"vehicle_plate"`
+	IdentityNumber string    `gorm:"size:20;uniqueIndex:idx_shippers_identity,where:identity_number <> ''" json:"identity_number"`
+	Notes          string    `gorm:"type:text" json:"notes"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
+	User           User      `gorm:"belongsTo:User;foreignKey:UserID;references:UserID" json:"user,omitempty"`
 }
 
 type Warehouse struct {

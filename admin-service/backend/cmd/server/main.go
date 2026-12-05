@@ -5,12 +5,11 @@ import (
 	"os"
 	"strings"
 
+	"github.com/gin-gonic/gin"
+	"github.com/joho/godotenv"
 	"shipment-admin/backend/internal/database"
 	"shipment-admin/backend/internal/handlers"
 	"shipment-admin/backend/internal/middleware"
-
-	"github.com/gin-gonic/gin"
-	"github.com/joho/godotenv"
 )
 
 func main() {
@@ -33,7 +32,7 @@ func main() {
 	}
 	router := gin.Default()
 	_ = router.SetTrustedProxies(nil)
-	allowed := strings.Split(getEnv("CORS_ORIGINS", "http://localhost:5173"), ",")
+	allowed := strings.Split(getEnv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174"), ",")
 	router.Use(middleware.CORS(allowed))
 
 	router.GET("/health", func(c *gin.Context) {
@@ -59,34 +58,18 @@ func main() {
 
 		admin.GET("/roles", handlers.ListRoles)
 
-		admin.GET("/shops", handlers.ListShops)
-		admin.POST("/shops", handlers.CreateShop)
-		admin.PUT("/shops/:id", handlers.UpdateShop)
-		admin.PATCH("/shops/:id/status", handlers.UpdateShopStatus)
-
 		admin.GET("/shippers", handlers.ListShippers)
 		admin.POST("/shippers", handlers.CreateShipper)
 		admin.PUT("/shippers/:id", handlers.UpdateShipper)
 		admin.PATCH("/shippers/:id/status", handlers.UpdateShipperStatus)
 
-		admin.GET("/warehouses", handlers.ListWarehouses)
-		admin.POST("/warehouses", handlers.CreateWarehouse)
-		admin.PUT("/warehouses/:id", handlers.UpdateWarehouse)
-		admin.PATCH("/warehouses/:id/status", handlers.UpdateWarehouseStatus)
-
-		admin.GET("/orders", handlers.ListOrders)
-		admin.POST("/orders", handlers.CreateOrder)
-		admin.PATCH("/orders/:id/dispatch", handlers.DispatchOrder)
-		admin.PATCH("/orders/:id/status", handlers.ChangeOrderStatus)
-		admin.GET("/options", handlers.Options)
-		admin.GET("/statistics", handlers.Statistics)
-		admin.GET("/orders/:id", handlers.GetOrder)
 	}
 
 	shipper := api.Group("/shipper")
 	shipper.Use(middleware.AuthRequired(), middleware.RequireRoles("Shipper"))
 	{
 		shipper.GET("/profile", handlers.GetShipperProfile)
+		shipper.PUT("/profile", handlers.UpdateShipperProfile)
 		shipper.GET("/orders", handlers.ShipperOrders)
 		shipper.PATCH("/orders/:id/status", handlers.UpdateShipperOrderStatus)
 	}

@@ -8,7 +8,8 @@ const fields: Field[] = [
   { name: 'password', label: 'Mật khẩu', type: 'password', required: true },
   { name: 'address', label: 'Địa chỉ' },
   { name: 'area', label: 'Khu vực phụ trách' },
-  { name: 'vehicle_plate', label: 'Biển số phương tiện' },
+  { name: 'vehicle_plate', label: 'Phương tiện / biển số' },
+  { name: 'identity_number', label: 'Số CCCD/CMND' },
   { name: 'notes', label: 'Ghi chú', type: 'textarea' },
   { name: 'status', label: 'Trạng thái', type: 'select', options: [{ label: 'Đang hoạt động', value: 'active' }, { label: 'Đã khóa', value: 'inactive' }] }
 ]
@@ -18,7 +19,8 @@ const columns: Column[] = [
   { title: 'Email', dataIndex: 'email', width: 220 },
   { title: 'Điện thoại', dataIndex: 'phone', width: 140 },
   { title: 'Khu vực', dataIndex: 'area', width: 180 },
-  { title: 'Phương tiện', dataIndex: 'vehicle_plate', width: 140 }
+  { title: 'Phương tiện', dataIndex: 'vehicle_plate', width: 140 },
+  { title: 'CCCD/CMND', dataIndex: 'identity_number', width: 150 }
 ]
 
 export default function Shippers() {

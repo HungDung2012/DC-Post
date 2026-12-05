@@ -50,7 +50,7 @@ func Migrate() error {
 }
 
 func Seed() error {
-	roleNames := []string{"Admin", "Shop", "Warehouse Staff", "Shipper", "Customer"}
+	roleNames := []string{"Admin", "Shipper"}
 	for _, name := range roleNames {
 		var role models.Role
 		if err := DB.Where("role_name = ?", name).FirstOrCreate(&role, models.Role{RoleName: name}).Error; err != nil {

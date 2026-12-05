@@ -1,0 +1,40 @@
+package handlers
+
+import (
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+	"shipment-admin/backend/internal/models"
+)
+
+// DashboardSummary returns only the employee/account metrics used by Admin.
+func DashboardSummary(c *gin.Context) {
+	var users, shippers, activeShippers, inactiveAccounts int64
+	userQuery := func() *gorm.DB {
+		return db().Model(&models.User{}).Where(`EXISTS (
+			SELECT 1 FROM user_roles ur JOIN roles r ON r.role_id = ur.role_id
+			WHERE ur.user_id = users.user_id AND r.role_name IN ?
+		)`, []string{"Admin", "Shipper"})
+	}
+	if err := userQuery().Count(&users).Error; err != nil {
+		bad(c, 500, "Không thể thống kê tài khoản")
+		return
+	}
+	if err := db().Model(&models.Shipper{}).Count(&shippers).Error; err != nil {
+		bad(c, 500, "Không thể thống kê nhân viên vận chuyển")
+		return
+	}
+	if err := db().Table("shippers").Joins("JOIN users ON users.user_id = shippers.user_id").Where("users.status = ?", "active").Count(&activeShippers).Error; err != nil {
+		bad(c, 500, "Không thể thống kê nhân viên đang hoạt động")
+		return
+	}
+	if err := userQuery().Where("users.status = ?", "inactive").Count(&inactiveAccounts).Error; err != nil {
+		bad(c, 500, "Không thể thống kê tài khoản bị khóa")
+		return
+	}
+	c.JSON(200, gin.H{"data": gin.H{
+		"users":             users,
+		"shippers":          shippers,
+		"active_shippers":   activeShippers,
+		"inactive_accounts": inactiveAccounts,
+	}})
+}

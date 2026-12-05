@@ -5,10 +5,3 @@ frontend/dist/
 
 # TypeScript build cache
 *.tsbuildinfo
-# Environment
-backend/.env
-
-# Frontend dependencies
-frontend/node_modules/
-frontend/dist/
-frontend/tsconfig.tsbuildinfo

@@ -1,15 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
-import {
-  Alert, Button, Card, Col, Descriptions, Drawer, Empty, Input, Modal,
-  Row, Select, Space, Statistic, Steps, Table, Tag, Typography, message
-} from 'antd'
-import {
-  CheckCircleOutlined, ClockCircleOutlined, EnvironmentOutlined, EyeOutlined,
-  InboxOutlined, ReloadOutlined, SearchOutlined, TruckOutlined, WarningOutlined, SafetyCertificateOutlined
-} from '@ant-design/icons'
+import { Alert, Button, Card, Col, Input, Modal, Row, Select, Space, Statistic, Table, Tag, Typography, message } from 'antd'
+import { CheckCircleOutlined, ClockCircleOutlined, EnvironmentOutlined, ReloadOutlined, SearchOutlined, TruckOutlined, WarningOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import api from '../api/client'
-import { useAuth } from '../auth/AuthContext'
 import { money, statusColor, statusLabel } from './orderShared'
 
 type OrderRow = {
@@ -24,9 +17,6 @@ type OrderRow = {
   goods: string
   weight: number
   note: string
-  total_amount?: number
-  payment_method?: string
-  created_at?: string
   status?: { status_code: string; status_name: string }
   shipment?: {
     tracking_code: string
@@ -44,10 +34,7 @@ const actionText: Record<string, string> = {
   FAILED: 'Xác nhận giao thất bại'
 }
 
-const formatDate = (value?: string) => value ? new Date(value).toLocaleString('vi-VN') : '—'
-
 export default function ShipperOrders() {
-  const { user } = useAuth()
   const [rows, setRows] = useState<OrderRow[]>([])
   const [summary, setSummary] = useState<Summary>({})
   const [loading, setLoading] = useState(false)
@@ -57,19 +44,19 @@ export default function ShipperOrders() {
   const [limit, setLimit] = useState(10)
   const [total, setTotal] = useState(0)
   const [target, setTarget] = useState<OrderRow | null>(null)
-  const [detail, setDetail] = useState<OrderRow | null>(null)
   const [nextStatus, setNextStatus] = useState('')
   const [note, setNote] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-
-  const assignedTotal = Object.keys(summary).reduce((sum, code) => sum + Number(summary[code] || 0), 0)
+  const assignedTotal = Object.keys(summary).reduce((totalCount, code) => totalCount + (summary[code] || 0), 0)
 
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
     try {
-      const response = await api.get('/shipper/orders', { params: { q: search, status, page, limit } })
+      const response = await api.get('/shipper/orders', {
+        params: { q: search, status, page, limit }
+      })
       setRows(response.data.data || [])
       setTotal(response.data.pagination?.total || 0)
       setSummary(response.data.summary || {})
@@ -126,115 +113,60 @@ export default function ShipperOrders() {
 
   const columns: ColumnsType<OrderRow> = [
     {
-      title: 'Mã vận đơn', width: 170,
-      render: (_, record) => <button type="button" className="shipper-code-button" onClick={() => setDetail(record)}>
+      title: 'Mã vận đơn', width: 175, render: (_, record) => <>
         <strong className="code-text">{record.order_code}</strong>
-        <span>{record.shipment?.tracking_code || 'Chưa có mã theo dõi'}</span>
-      </button>
-    },
-    {
-      title: 'Người nhận', width: 205,
-      render: (_, record) => <>
-        <strong>{record.receiver_name || '—'}</strong>
-        <div className="muted">{record.receiver_phone || '—'}</div>
-        <div className="muted shipper-address-cell"><EnvironmentOutlined /> {record.receiver_address || '—'}</div>
+        <div className="muted">{record.shipment?.tracking_code || '—'}</div>
       </>
     },
     {
-      title: 'Thông tin hàng', width: 155,
-      render: (_, record) => <>
-        <strong>{record.goods || 'Hàng hóa'}</strong>
+      title: 'Người gửi', width: 190, render: (_, record) => <>
+        <strong>{record.sender_name || '—'}</strong>
+        <div className="muted">{record.sender_phone || '—'}</div>
+        <div className="muted">{record.sender_address || '—'}</div>
+      </>
+    },
+    {
+      title: 'Người nhận', width: 210, render: (_, record) => <>
+        <strong>{record.receiver_name || '—'}</strong>
+        <div className="muted">{record.receiver_phone || '—'}</div>
+        <div className="muted"><EnvironmentOutlined /> {record.receiver_address || '—'}</div>
+      </>
+    },
+    {
+      title: 'Hàng hóa', width: 150, render: (_, record) => <>
+        <span>{record.goods || '—'}</span>
         <div className="muted">Khối lượng: {record.weight || 0} kg</div>
       </>
     },
     {
-      title: 'Trạng thái', width: 145,
-      render: (_, record) => {
+      title: 'Trạng thái', width: 145, render: (_, record) => {
         const code = record.status?.status_code || ''
         return <Tag color={statusColor[code] || 'default'}>{record.status?.status_name || statusLabel[code] || 'Chưa xác định'}</Tag>
       }
     },
-    { title: 'Thu hộ COD', width: 125, render: (_, record) => <strong>{money(record.shipment?.cod_amount || 0)}</strong> },
     {
-      title: 'Thao tác', width: 255, fixed: 'right',
-      render: (_, record) => <Space wrap>
-        <Button size="small" icon={<EyeOutlined />} onClick={() => setDetail(record)}>Chi tiết</Button>
-        {renderActions(record)}
-      </Space>
-    }
+      title: 'Thu hộ COD', width: 125, render: (_, record) => money(record.shipment?.cod_amount || 0)
+    },
+    { title: 'Thao tác', width: 205, fixed: 'right', render: (_, record) => renderActions(record) }
   ]
 
-  const stats = [
-    { title: 'Tổng đơn được giao', value: assignedTotal, icon: <InboxOutlined />, tone: 'blue' },
-    { title: 'Chờ lấy hàng', value: summary.PENDING_PICKUP || 0, icon: <ClockCircleOutlined />, tone: 'orange' },
-    { title: 'Đang giao', value: summary.DELIVERING || 0, icon: <TruckOutlined />, tone: 'purple' },
-    { title: 'Đã giao thành công', value: summary.DELIVERED || 0, icon: <CheckCircleOutlined />, tone: 'green' },
-    { title: 'Giao thất bại', value: summary.FAILED || 0, icon: <WarningOutlined />, tone: 'red' }
-  ]
-
-  return <div className="page-stack shipper-dashboard">
-    <section className="shipper-welcome">
-      <div className="shipper-welcome-copy">
-        <span className="eyebrow">KHU VỰC LÀM VIỆC · NHÂN VIÊN VẬN CHUYỂN</span>
-        <Typography.Title level={3}>Xin chào, {user?.full_name || 'bạn'}!</Typography.Title>
-        <Typography.Paragraph>
-          Chúc bạn một ngày làm việc an toàn. Theo dõi các vận đơn được phân công và cập nhật trạng thái giao nhận tại đây.
-        </Typography.Paragraph>
-        <Space wrap>
-          <Tag color="blue" icon={<SafetyCertificateOutlined />}>Tài khoản nhân viên</Tag>
-          <Tag color="success">Đang hoạt động</Tag>
-        </Space>
-      </div>
-      <div className="shipper-welcome-art" aria-hidden="true"><TruckOutlined /></div>
-    </section>
-
-    <div className="shipper-section-heading">
+  return <div className="page-stack">
+    <div className="page-heading">
       <div>
-        <Typography.Title level={4}>Tình hình công việc</Typography.Title>
-        <Typography.Text type="secondary">Số liệu được cập nhật theo danh sách vận đơn của bạn.</Typography.Text>
+        <Typography.Title level={2}>Đơn hàng được phân công</Typography.Title>
+        <Typography.Text type="secondary">Theo dõi đơn được giao và cập nhật kết quả lấy hàng, giao hàng.</Typography.Text>
       </div>
-      <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>Làm mới</Button>
+      <Button icon={<ReloadOutlined />} onClick={() => void load()}>Làm mới</Button>
     </div>
 
     <Row gutter={[14, 14]}>
-      {stats.map(item => <Col xs={12} sm={8} xl={4} key={item.title}>
-        <Card className={`shipper-stat-card tone-${item.tone}`} bordered={false}>
-          <div className="shipper-stat-head">
-            <span>{item.title}</span>
-            <span className="shipper-stat-icon">{item.icon}</span>
-          </div>
-          <Statistic value={item.value} />
-        </Card>
-      </Col>)}
+      <Col xs={12} md={6}><Card className="stat-card"><Statistic title="Tổng đơn được giao" value={assignedTotal} prefix={<TruckOutlined />} /></Card></Col>
+      <Col xs={12} md={6}><Card className="stat-card"><Statistic title="Chờ lấy hàng" value={summary.PENDING_PICKUP || 0} prefix={<ClockCircleOutlined />} /></Card></Col>
+      <Col xs={12} md={6}><Card className="stat-card"><Statistic title="Đang giao" value={summary.DELIVERING || 0} prefix={<EnvironmentOutlined />} /></Card></Col>
+      <Col xs={12} md={6}><Card className="stat-card"><Statistic title="Đã giao" value={summary.DELIVERED || 0} prefix={<CheckCircleOutlined />} /></Card></Col>
     </Row>
 
-    <Card className="shipper-guide-card" bordered={false}>
-      <div className="shipper-section-heading compact">
-        <div>
-          <Typography.Title level={5}>Quy trình xử lý vận đơn</Typography.Title>
-          <Typography.Text type="secondary">Thực hiện theo đúng thứ tự trạng thái của đơn hàng.</Typography.Text>
-        </div>
-      </div>
-      <Steps
-        size="small"
-        responsive
-        items={[
-          { title: 'Chờ lấy hàng', description: 'Nhận đơn được giao' },
-          { title: 'Đã lấy hàng', description: 'Xác nhận đã nhận kiện' },
-          { title: 'Đang giao', description: 'Di chuyển đến người nhận' },
-          { title: 'Hoàn tất', description: 'Giao thành công hoặc báo thất bại' }
-        ]}
-      />
-    </Card>
-
-    <Card bordered={false} className="table-card shipper-orders-card">
-      <div className="shipper-section-heading compact">
-        <div>
-          <Typography.Title level={5}>Danh sách vận đơn</Typography.Title>
-          <Typography.Text type="secondary">Chỉ hiển thị các vận đơn được phân công cho tài khoản của bạn.</Typography.Text>
-        </div>
-        <Tag color="blue">{total.toLocaleString('vi-VN')} vận đơn</Tag>
-      </div>
+    <Card bordered={false} className="table-card">
       <div className="table-toolbar">
         <Input
           allowClear
@@ -248,7 +180,7 @@ export default function ShipperOrders() {
         <Select
           allowClear
           placeholder="Lọc theo trạng thái"
-          style={{ width: 200 }}
+          style={{ width: 190 }}
           value={status}
           onChange={value => { setPage(1); setStatus(value) }}
           options={Object.entries(statusLabel).map(([value, label]) => ({ value, label }))}
@@ -260,8 +192,7 @@ export default function ShipperOrders() {
         columns={columns}
         dataSource={rows}
         loading={loading}
-        scroll={{ x: 1120 }}
-        locale={{ emptyText: <Empty description="Chưa có vận đơn được phân công" /> }}
+        scroll={{ x: 1180 }}
         pagination={{
           current: page,
           pageSize: limit,
@@ -272,34 +203,6 @@ export default function ShipperOrders() {
         }}
       />
     </Card>
-
-    <Drawer title={detail?.order_code || 'Chi tiết vận đơn'} width={560} open={!!detail} onClose={() => setDetail(null)}>
-      {detail && <div className="shipper-order-detail">
-        <Space wrap style={{ marginBottom: 18 }}>
-          <Tag color={statusColor[detail.status?.status_code || ''] || 'default'}>{detail.status?.status_name || 'Chưa xác định'}</Tag>
-          <Tag color="blue">{detail.shipment?.tracking_code || 'Chưa có mã theo dõi'}</Tag>
-        </Space>
-        <Descriptions bordered column={1} size="small">
-          <Descriptions.Item label="Người gửi">
-            <strong>{detail.sender_name || '—'}</strong><br />{detail.sender_phone || '—'}<br />{detail.sender_address || '—'}
-          </Descriptions.Item>
-          <Descriptions.Item label="Người nhận">
-            <strong>{detail.receiver_name || '—'}</strong><br />{detail.receiver_phone || '—'}<br />{detail.receiver_address || '—'}
-          </Descriptions.Item>
-          <Descriptions.Item label="Hàng hóa">{detail.goods || '—'}</Descriptions.Item>
-          <Descriptions.Item label="Khối lượng">{detail.weight || 0} kg</Descriptions.Item>
-          <Descriptions.Item label="Kho hiện tại">{detail.shipment?.current_warehouse?.warehouse_name || 'Chưa cập nhật'}</Descriptions.Item>
-          <Descriptions.Item label="Tiền thu hộ COD">{money(detail.shipment?.cod_amount || 0)}</Descriptions.Item>
-          <Descriptions.Item label="Phí giao hàng">{money(detail.total_amount || 0)}</Descriptions.Item>
-          <Descriptions.Item label="Hình thức thanh toán">{detail.payment_method || '—'}</Descriptions.Item>
-          <Descriptions.Item label="Ngày tiếp nhận">{formatDate(detail.created_at)}</Descriptions.Item>
-          <Descriptions.Item label="Ghi chú">{detail.note || 'Không có ghi chú'}</Descriptions.Item>
-        </Descriptions>
-        <div className="shipper-detail-actions">
-          {renderActions(detail)}
-        </div>
-      </div>}
-    </Drawer>
 
     <Modal
       title={actionText[nextStatus] || 'Cập nhật vận đơn'}
@@ -312,25 +215,14 @@ export default function ShipperOrders() {
       destroyOnClose
     >
       {target && <>
-        <Alert
-          type={nextStatus === 'FAILED' ? 'warning' : 'info'}
-          showIcon
-          message={nextStatus === 'FAILED' ? 'Cần ghi rõ lý do giao hàng thất bại.' : 'Xác nhận thao tác cập nhật trạng thái vận đơn.'}
-          style={{ marginBottom: 16 }}
-        />
         <Typography.Paragraph>
-          Vận đơn <strong>{target.order_code}</strong> · Người nhận: <strong>{target.receiver_name}</strong>.
+          Vận đơn <strong>{target.order_code}</strong> - người nhận: <strong>{target.receiver_name}</strong>.
         </Typography.Paragraph>
-        <Input.TextArea
-          rows={3}
-          value={note}
-          onChange={event => setNote(event.target.value)}
-          placeholder={nextStatus === 'FAILED' ? 'Nhập lý do giao hàng thất bại (bắt buộc)' : 'Ghi chú thêm (không bắt buộc)'}
-          maxLength={2000}
-          showCount
-        />
+        {nextStatus === 'FAILED' ? <>
+          <Typography.Text type="danger">Vui lòng ghi rõ lý do giao hàng thất bại.</Typography.Text>
+          <Input.TextArea rows={3} value={note} onChange={event => setNote(event.target.value)} placeholder="Nhập lý do giao hàng thất bại" maxLength={2000} />
+        </> : <Input.TextArea rows={2} value={note} onChange={event => setNote(event.target.value)} placeholder="Ghi chú (nếu có)" maxLength={2000} />}
       </>}
     </Modal>
   </div>
 }
-
