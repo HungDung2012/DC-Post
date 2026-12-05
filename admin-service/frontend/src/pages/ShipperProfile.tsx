@@ -1,30 +1,82 @@
-import { Button, Card, Descriptions, Tag, Typography } from 'antd'
+import { useEffect, useState } from 'react'
+import { Alert, Button, Card, Descriptions, Form, Input, Spin, Tag, Typography, message } from 'antd'
+import { SaveOutlined, ReloadOutlined } from '@ant-design/icons'
+import api from '../api/client'
 import { useAuth } from '../auth/AuthContext'
-import { useNavigate } from 'react-router-dom'
+
+type Profile = {
+  shipper_id: number; user_id: number; full_name: string; email: string; phone: string
+  address: string; area: string; vehicle_plate: string; identity_number: string; notes: string; status: string
+}
 
 export default function ShipperProfile() {
-  const { user, logout } = useAuth()
-  const navigate = useNavigate()
+  const { refreshUser } = useAuth()
+  const [form] = Form.useForm<Profile>()
+  const [profile, setProfile] = useState<Profile | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  const load = async () => {
+    setLoading(true)
+    try {
+      const response = await api.get('/shipper/profile')
+      const data = response.data.data as Profile
+      setProfile(data)
+      form.setFieldsValue(data)
+      setError('')
+    } catch (requestError: any) {
+      setError(requestError.response?.data?.message || 'Không tải được hồ sơ cá nhân')
+    } finally { setLoading(false) }
+  }
+
+  useEffect(() => { void load() }, [])
+
+  const save = async (values: Profile) => {
+    setSaving(true)
+    try {
+      const response = await api.put('/shipper/profile', {
+        full_name: values.full_name, phone: values.phone, address: values.address,
+        area: values.area, vehicle_plate: values.vehicle_plate, identity_number: values.identity_number, notes: values.notes,
+      })
+      setProfile(response.data.data)
+      form.setFieldsValue(response.data.data)
+      await refreshUser()
+      message.success('Đã cập nhật hồ sơ cá nhân')
+    } catch (requestError: any) {
+      message.error(requestError.response?.data?.message || 'Không thể cập nhật hồ sơ')
+    } finally { setSaving(false) }
+  }
+
   return <div className="page-stack">
     <div className="page-heading">
-      <div>
-        <Typography.Title level={2}>Thông tin tài khoản</Typography.Title>
-        <Typography.Text type="secondary">Thông tin đăng nhập của nhân viên vận chuyển.</Typography.Text>
-      </div>
+      <div><Typography.Title level={2}>Hồ sơ cá nhân</Typography.Title><Typography.Text type="secondary">Xem và cập nhật thông tin liên hệ, khu vực và phương tiện của bạn.</Typography.Text></div>
+      <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>Tải lại</Button>
     </div>
-    <Card bordered={false} className="content-card">
-      <Descriptions bordered column={1}>
-        <Descriptions.Item label="Họ và tên">{user?.full_name || '—'}</Descriptions.Item>
-        <Descriptions.Item label="Email">{user?.email || '—'}</Descriptions.Item>
-        <Descriptions.Item label="Số điện thoại">{user?.phone || '—'}</Descriptions.Item>
-        <Descriptions.Item label="Địa chỉ">{user?.address || '—'}</Descriptions.Item>
-        <Descriptions.Item label="Vai trò"><Tag color="blue">Nhân viên vận chuyển</Tag></Descriptions.Item>
-        <Descriptions.Item label="Trạng thái"><Tag color="success">Đang hoạt động</Tag></Descriptions.Item>
-      </Descriptions>
-      <div style={{ marginTop: 20, display: 'flex', gap: 12 }}>
-        <Button onClick={() => navigate('/delivery')}>Quay lại danh sách đơn</Button>
-        <Button onClick={logout}>Đăng xuất</Button>
-      </div>
-    </Card>
+    {error && <Alert type="error" showIcon message={error} />}
+    {loading ? <div className="loading-panel"><Spin size="large" /></div> : profile && <>
+      <Card bordered={false} className="content-card">
+        <Descriptions column={{ xs: 1, sm: 2 }}>
+          <Descriptions.Item label="Mã nhân viên">SH-{profile.shipper_id}</Descriptions.Item>
+          <Descriptions.Item label="Email đăng nhập">{profile.email || '—'}</Descriptions.Item>
+          <Descriptions.Item label="Trạng thái"><Tag color={profile.status === 'active' ? 'success' : 'default'}>{profile.status === 'active' ? 'Đang hoạt động' : 'Đã khóa'}</Tag></Descriptions.Item>
+          <Descriptions.Item label="Vai trò"><Tag color="blue">Nhân viên vận chuyển</Tag></Descriptions.Item>
+        </Descriptions>
+      </Card>
+      <Card bordered={false} className="content-card" title="Thông tin có thể cập nhật">
+        <Form form={form} layout="vertical" onFinish={save}>
+          <div className="form-grid">
+            <Form.Item name="full_name" label="Họ và tên" rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập họ tên' }, { max: 255, message: 'Tối đa 255 ký tự' }]}><Input maxLength={255} /></Form.Item>
+            <Form.Item name="phone" label="Số điện thoại" rules={[{ max: 30, message: 'Tối đa 30 ký tự' }]}><Input maxLength={30} /></Form.Item>
+            <Form.Item name="address" label="Địa chỉ"><Input maxLength={500} /></Form.Item>
+            <Form.Item name="area" label="Khu vực phụ trách"><Input maxLength={255} /></Form.Item>
+            <Form.Item name="vehicle_plate" label="Phương tiện / biển số"><Input maxLength={50} /></Form.Item>
+            <Form.Item name="identity_number" label="Số CCCD/CMND" rules={[{ max: 20, message: 'Tối đa 20 ký tự' }]}><Input maxLength={20} /></Form.Item>
+            <Form.Item name="notes" label="Ghi chú" className="form-span"><Input.TextArea rows={3} maxLength={2000} showCount /></Form.Item>
+          </div>
+          <div className="form-actions"><Button type="primary" htmlType="submit" icon={<SaveOutlined />} loading={saving}>Lưu thay đổi</Button></div>
+        </Form>
+      </Card>
+    </>}
   </div>
 }

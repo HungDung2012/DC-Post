@@ -1,5 +1,5 @@
 import { Layout, Button, Space, Typography } from 'antd'
-import { CarOutlined, LogoutOutlined, ContainerOutlined } from '@ant-design/icons'
+import { CarOutlined, LogoutOutlined, ContainerOutlined, UserOutlined } from '@ant-design/icons'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 
@@ -31,7 +31,7 @@ export default function ShipperLayout() {
             <CarOutlined /> Đơn hàng được phân công
           </NavLink>
           <NavLink to="/delivery/profile" className={({ isActive }) => isActive ? 'shipper-nav-link active' : 'shipper-nav-link'}>
-            <ContainerOutlined /> Tài khoản của tôi
+            <UserOutlined /> Hồ sơ cá nhân
           </NavLink>
         </div>
         <div className="workspace-breadcrumb">Nhân viên vận chuyển <span>/</span> <strong>{currentTitle}</strong></div>

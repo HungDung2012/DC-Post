@@ -17,6 +17,7 @@ type AuthContextValue = {
   loading: boolean
   login: (email: string, password: string) => Promise<CurrentUser>
   logout: () => void
+  refreshUser: () => Promise<CurrentUser>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -61,6 +62,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return currentUser
   }
 
+  const refreshUser = async () => {
+    const response = await api.get('/auth/me')
+    const currentUser = response.data.data as CurrentUser
+    setUser(currentUser)
+    localStorage.setItem(USER_KEY, JSON.stringify(currentUser))
+    return currentUser
+  }
+
   const logout = () => {
     localStorage.removeItem(TOKEN_KEY)
     localStorage.removeItem(USER_KEY)
@@ -68,7 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.location.href = '/login'
   }
 
-  const value = useMemo(() => ({ user, loading, login, logout }), [user, loading])
+  const value = useMemo(() => ({ user, loading, login, logout, refreshUser }), [user, loading])
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 
