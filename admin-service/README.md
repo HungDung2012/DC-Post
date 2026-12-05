@@ -280,6 +280,26 @@ Nếu sử dụng địa chỉ mặc định thì có thể giữ nguyên cấu 
 
 Cần mở hai cửa sổ Terminal riêng biệt để chạy Backend và Frontend.
 
+### Chạy từ thư mục gốc `DC-Post`
+
+Sau khi cài dependencies và cấu hình database, có thể chạy từ thư mục gốc:
+
+```powershell
+npm run admin:install
+```
+
+Mở hai Terminal tại thư mục gốc:
+
+```powershell
+npm run admin:backend
+```
+
+```powershell
+npm run admin:frontend
+```
+
+Kiểm tra bằng `npm run admin:build` và `npm run admin:test`.
+
 ### 8.1. Khởi chạy Backend
 
 Mở Terminal thứ nhất tại thư mục gốc dự án:
@@ -459,4 +479,3 @@ Hệ thống áp dụng các nguyên tắc bảo mật:
 **HỆ THỐNG QUẢN LÝ NHÂN VIÊN VÀ VẬN CHUYỂN**
 
 *Employee & Shipment Management System*
-
