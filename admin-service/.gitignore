@@ -1,7 +1,20 @@
+# Secrets / environment
+.env
+.env.*
+!.env.example
 backend/.env
 frontend/.env
+
+# Frontend dependencies and build output
 frontend/node_modules/
 frontend/dist/
 
-# TypeScript build cache
+# TypeScript / editor artifacts
 *.tsbuildinfo
+.vscode/
+.idea/
+
+# Go build artifacts
+*.exe
+*.test
+*.out

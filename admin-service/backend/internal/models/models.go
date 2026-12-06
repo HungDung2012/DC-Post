@@ -1,6 +1,10 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"gorm.io/gorm"
+)
 
 type Role struct {
 	RoleID   uint   `gorm:"primaryKey;column:role_id" json:"role_id"`
@@ -33,15 +37,16 @@ type Shop struct {
 }
 
 type Shipper struct {
-	ShipperID      uint      `gorm:"primaryKey;column:shipper_id" json:"shipper_id"`
-	UserID         uint      `gorm:"uniqueIndex;not null" json:"user_id"`
-	Area           string    `gorm:"size:255" json:"area"`
-	VehiclePlate   string    `gorm:"size:50" json:"vehicle_plate"`
-	IdentityNumber string    `gorm:"size:20;uniqueIndex:idx_shippers_identity,where:identity_number <> ''" json:"identity_number"`
-	Notes          string    `gorm:"type:text" json:"notes"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
-	User           User      `gorm:"belongsTo:User;foreignKey:UserID;references:UserID" json:"user,omitempty"`
+	ShipperID      uint           `gorm:"primaryKey;column:shipper_id" json:"shipper_id"`
+	UserID         uint           `gorm:"uniqueIndex;not null" json:"user_id"`
+	Area           string         `gorm:"size:255" json:"area"`
+	VehiclePlate   string         `gorm:"size:50" json:"vehicle_plate"`
+	IdentityNumber string         `gorm:"size:20;uniqueIndex:idx_shippers_identity,where:identity_number <> ''" json:"identity_number"`
+	Notes          string         `gorm:"type:text" json:"notes"`
+	CreatedAt      time.Time      `json:"created_at"`
+	UpdatedAt      time.Time      `json:"updated_at"`
+	DeletedAt      gorm.DeletedAt `gorm:"index" json:"-"`
+	User           User           `gorm:"belongsTo:User;foreignKey:UserID;references:UserID" json:"user,omitempty"`
 }
 
 type Warehouse struct {
@@ -220,3 +225,19 @@ type InventoryTransaction struct {
 }
 
 func (InventoryTransaction) TableName() string { return "inventory_transactions" }
+
+// ShipperLocation stores only the latest GPS position for each shipper.
+// Historical delivery events remain in shipment_tracking_events.
+type ShipperLocation struct {
+	LocationID uint      `gorm:"primaryKey;column:location_id" json:"location_id"`
+	UserID     uint      `gorm:"uniqueIndex;not null;column:user_id" json:"user_id"`
+	Latitude   float64   `gorm:"type:double precision;not null" json:"latitude"`
+	Longitude  float64   `gorm:"type:double precision;not null" json:"longitude"`
+	AccuracyM  *float64  `gorm:"type:double precision" json:"accuracy_m,omitempty"`
+	SpeedMPS   *float64  `gorm:"type:double precision" json:"speed_mps,omitempty"`
+	HeadingDeg *float64  `gorm:"type:double precision" json:"heading_deg,omitempty"`
+	RecordedAt time.Time `gorm:"not null;index" json:"recorded_at"`
+	ReceivedAt time.Time `gorm:"not null;index" json:"received_at"`
+}
+
+func (ShipperLocation) TableName() string { return "shipper_locations" }

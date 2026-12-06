@@ -11,6 +11,8 @@ import Roles from './pages/Roles'
 import Profile from './pages/Profile'
 import ShipperOrders from './pages/ShipperOrders'
 import ShipperProfile from './pages/ShipperProfile'
+import TrackingMap from './pages/TrackingMap'
+import ShipperLocation from './pages/ShipperLocation'
 import { useAuth } from './auth/AuthContext'
 
 function HomeRedirect() {
@@ -32,12 +34,14 @@ export default function App() {
           <Route path="/shippers" element={<Shippers />} />
           <Route path="/profile" element={<Profile />} />
           <Route path="/roles" element={<Roles />} />
+          <Route path="/tracking" element={<TrackingMap />} />
         </Route>
       </Route>
       <Route path="/delivery" element={<ProtectedRoute allowedRoles={['Shipper']} />}>
         <Route element={<ShipperLayout />}>
           <Route index element={<ShipperOrders />} />
           <Route path="profile" element={<ShipperProfile />} />
+          <Route path="location" element={<ShipperLocation />} />
         </Route>
       </Route>
       <Route path="*" element={<HomeRedirect />} />

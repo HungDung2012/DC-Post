@@ -31,6 +31,10 @@ func roleNames(roles []models.Role) []string {
 	return result
 }
 
+func isGmailAddress(value string) bool {
+	return strings.HasSuffix(strings.ToLower(strings.TrimSpace(value)), "@gmail.com")
+}
+
 func hasOpenShipperAssignments(tx *gorm.DB, userID uint) (bool, error) {
 	var count int64
 	err := tx.Table("shipments AS sh").
@@ -203,6 +207,10 @@ func CreateUser(c *gin.Context) {
 		bad(c, 400, "Dữ liệu tài khoản chưa hợp lệ")
 		return
 	}
+	if !isGmailAddress(input.Email) {
+		bad(c, 400, "Email tài khoản phải sử dụng địa chỉ @gmail.com")
+		return
+	}
 	if len(input.Password) < 8 {
 		bad(c, 400, "Mật khẩu phải có ít nhất 8 ký tự")
 		return
@@ -238,6 +246,10 @@ func UpdateUser(c *gin.Context) {
 	var input UserInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		bad(c, 400, "Dữ liệu cập nhật chưa hợp lệ")
+		return
+	}
+	if !isGmailAddress(input.Email) {
+		bad(c, 400, "Email tài khoản phải sử dụng địa chỉ @gmail.com")
 		return
 	}
 	if id == c.GetUint("user_id") && (input.Status == "inactive" || (input.Roles != nil && !hasRole(input.Roles, "Admin"))) {
@@ -390,6 +402,10 @@ func CreateShipper(c *gin.Context) {
 		bad(c, 400, "Dữ liệu nhân viên vận chuyển chưa hợp lệ")
 		return
 	}
+	if !isGmailAddress(in.Email) {
+		bad(c, 400, "Email nhân viên phải sử dụng địa chỉ @gmail.com")
+		return
+	}
 	if len(in.Password) < 8 {
 		bad(c, 400, "Mật khẩu phải có ít nhất 8 ký tự")
 		return
@@ -430,6 +446,10 @@ func UpdateShipper(c *gin.Context) {
 	var in ShipperInput
 	if err := c.ShouldBindJSON(&in); err != nil {
 		bad(c, 400, "Dữ liệu cập nhật chưa hợp lệ")
+		return
+	}
+	if !isGmailAddress(in.Email) {
+		bad(c, 400, "Email nhân viên phải sử dụng địa chỉ @gmail.com")
 		return
 	}
 	var s models.Shipper
@@ -505,4 +525,128 @@ func UpdateShipperStatus(c *gin.Context) {
 		return
 	}
 	c.JSON(200, gin.H{"message": "Cập nhật trạng thái nhân viên vận chuyển thành công"})
+}
+
+// DeleteShipper removes a shipper from the active roster without breaking historical records.
+// If the user has no references in operational tables, the account and profile are hard-deleted.
+// If historical references exist, the profile is soft-deleted, the account is disabled,
+// and the Shipper role is removed while the user row remains for audit/history relations.
+func DeleteShipper(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+
+	message := "Đã xóa nhân viên vận chuyển thành công"
+	err := db().Transaction(func(tx *gorm.DB) error {
+		var shipper models.Shipper
+		if err := tx.First(&shipper, id).Error; err != nil {
+			return err
+		}
+
+		var user models.User
+		if err := tx.Preload("Roles").First(&user, shipper.UserID).Error; err != nil {
+			return err
+		}
+
+		hasOpen, err := hasOpenShipperAssignments(tx, user.UserID)
+		if err != nil {
+			return err
+		}
+		if hasOpen {
+			return errors.New("Không thể xóa nhân viên khi còn vận đơn chưa hoàn tất. Vui lòng hoàn tất hoặc xử lý các đơn đang giao trước")
+		}
+
+		// Check all user foreign-key references that must remain valid for audit/history.
+		references := []struct {
+			table  string
+			column string
+		}{
+			{table: "shipments", column: "shipper_id"},
+			{table: "shipment_tracking_events", column: "scanned_by"},
+			{table: "order_status_history", column: "changed_by"},
+			{table: "warehouse_staff", column: "user_id"},
+			{table: "inventory_transactions", column: "performed_by"},
+			{table: "orders", column: "customer_id"},
+			{table: "shops", column: "user_id"},
+		}
+
+		var hasHistory bool
+		for _, ref := range references {
+			var count int64
+			if err := tx.Table(ref.table).Where(ref.column+" = ?", user.UserID).Count(&count).Error; err != nil {
+				return err
+			}
+			if count > 0 {
+				hasHistory = true
+				break
+			}
+		}
+
+		var shipperRole models.Role
+		if err := tx.Where("role_name = ?", "Shipper").First(&shipperRole).Error; err != nil {
+			return err
+		}
+
+		if hasHistory {
+			// Preserve the user row for old shipments/tracking events, but remove
+			// personal shipper details before soft-deleting the profile.
+			if err := tx.Model(&shipper).Updates(map[string]interface{}{
+				"identity_number": "",
+				"vehicle_plate":   "",
+				"area":            "",
+				"notes":           "",
+			}).Error; err != nil {
+				return err
+			}
+			if err := tx.Delete(&shipper).Error; err != nil {
+				return err
+			}
+			if err := tx.Model(&user).Association("Roles").Delete(&shipperRole); err != nil {
+				return err
+			}
+			if hasRole(roleNames(user.Roles), "Admin") {
+				message = "Đã xóa hồ sơ Shipper khỏi danh sách. Tài khoản Quản trị viên vẫn được giữ nguyên"
+			} else {
+				archivedEmail := "archived-shipper-" + strconv.FormatUint(uint64(user.UserID), 10) + "@deleted.invalid"
+				if err := tx.Model(&models.User{}).Where("user_id = ?", user.UserID).Updates(map[string]interface{}{
+					"status":  "inactive",
+					"email":   archivedEmail,
+					"phone":   "",
+					"address": "",
+				}).Error; err != nil {
+					return err
+				}
+				message = "Đã xóa hồ sơ khỏi danh sách. Tài khoản đã bị khóa, thông tin liên hệ được ẩn và lịch sử vận đơn được giữ nguyên"
+			}
+			return nil
+		}
+
+		// No operational references exist, so the account can be fully removed.
+		if err := tx.Model(&user).Association("Roles").Clear(); err != nil {
+			return err
+		}
+		if err := tx.Unscoped().Delete(&shipper).Error; err != nil {
+			return err
+		}
+		if err := tx.Delete(&user).Error; err != nil {
+			return err
+		}
+		return nil
+	})
+
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			bad(c, 404, "Không tìm thấy nhân viên vận chuyển")
+			return
+		}
+		if strings.Contains(err.Error(), "vận đơn chưa hoàn tất") {
+			bad(c, 409, err.Error())
+			return
+		}
+		bad(c, 400, "Không thể xóa nhân viên vận chuyển. Dữ liệu liên quan chưa được thay đổi")
+		return
+	}
+
+	c.JSON(200, gin.H{"message": message})
 }

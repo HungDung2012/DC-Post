@@ -5,6 +5,7 @@ import viVN from 'antd/locale/vi_VN'
 import App from './App'
 import { AuthProvider } from './auth/AuthContext'
 import 'antd/dist/reset.css'
+import 'leaflet/dist/leaflet.css'
 import './styles.css'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

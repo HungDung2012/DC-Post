@@ -3,7 +3,7 @@ import type { Field, Column } from './ResourcePage'
 
 const fields: Field[] = [
   { name: 'full_name', label: 'Họ và tên nhân viên', required: true },
-  { name: 'email', label: 'Email đăng nhập', required: true },
+  { name: 'email', label: 'Email đăng nhập', required: true, placeholder: 'ten@gmail.com' },
   { name: 'phone', label: 'Số điện thoại' },
   { name: 'password', label: 'Mật khẩu', type: 'password', required: true },
   { name: 'address', label: 'Địa chỉ' },
@@ -32,5 +32,6 @@ export default function Shippers() {
     fields={fields}
     columns={columns}
     searchPlaceholder="Tìm theo tên, email, điện thoại hoặc khu vực"
+    allowDelete
   />
 }
