@@ -1,6 +1,6 @@
 import { Layout, Menu, Dropdown, Typography, Space, Button, Drawer, Input, Tooltip } from 'antd'
 import type { MenuProps } from 'antd'
-import { HomeOutlined, UserOutlined, TeamOutlined, CarOutlined, ContainerOutlined, SafetyCertificateOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, DownOutlined, SearchOutlined } from '@ant-design/icons'
+import { HomeOutlined, UserOutlined, TeamOutlined, CarOutlined, ContainerOutlined, SafetyCertificateOutlined, EnvironmentOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined, DownOutlined, SearchOutlined } from '@ant-design/icons'
 import { useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
@@ -11,7 +11,8 @@ const groups = [
   { label:'Quản lý nhân sự', items:[
     {key:'/shippers',icon:<CarOutlined/>,label:'Nhân viên vận chuyển'},
     {key:'/users',icon:<TeamOutlined/>,label:'Quản lý tài khoản'},
-    {key:'/roles',icon:<SafetyCertificateOutlined/>,label:'Phân quyền Shipper'}
+    {key:'/roles',icon:<SafetyCertificateOutlined/>,label:'Phân quyền Shipper'},
+    {key:'/tracking',icon:<EnvironmentOutlined/>,label:'Theo dõi GPS'}
   ]},
   { label:'Tài khoản', items:[{key:'/profile',icon:<UserOutlined/>,label:'Tài khoản của tôi'}]}
 ]

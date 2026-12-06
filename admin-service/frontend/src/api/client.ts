@@ -1,7 +1,13 @@
 import axios from 'axios'
 
+// When the app is opened from another PC on the LAN, use the same host IP for the API.
+// On the GPS laptop, opening http://localhost:5173 keeps geolocation in a secure context.
+const apiHost = window.location.hostname || '127.0.0.1'
+const apiProtocol = window.location.protocol === 'https:' ? 'https:' : 'http:'
+const defaultApiUrl = `${apiProtocol}//${apiHost}:8080/api/v1`
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080/api/v1',
+  baseURL: import.meta.env.VITE_API_URL || defaultApiUrl,
   timeout: 15000,
   headers: { 'Content-Type': 'application/json' }
 })

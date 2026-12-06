@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log"
 	"os"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"shipment-admin/backend/internal/database"
 	"shipment-admin/backend/internal/handlers"
 	"shipment-admin/backend/internal/middleware"
+	"shipment-admin/backend/internal/tracking"
 )
 
 func main() {
@@ -26,6 +28,10 @@ func main() {
 	if err := database.Seed(); err != nil {
 		log.Fatalf("Không thể tạo dữ liệu ban đầu: %v", err)
 	}
+
+	// Kafka consumer runs in the background. The API can still start while Kafka is
+	// starting; GPS submissions return 503 until the broker becomes available.
+	tracking.StartConsumer(context.Background(), database.DB)
 
 	if os.Getenv("GIN_MODE") == "release" {
 		gin.SetMode(gin.ReleaseMode)
@@ -62,12 +68,20 @@ func main() {
 		admin.POST("/shippers", handlers.CreateShipper)
 		admin.PUT("/shippers/:id", handlers.UpdateShipper)
 		admin.PATCH("/shippers/:id/status", handlers.UpdateShipperStatus)
+		admin.DELETE("/shippers/:id", handlers.DeleteShipper)
+
+		admin.GET("/tracking/locations", handlers.ListTrackingLocations)
+		admin.POST("/tracking/ws-ticket", handlers.CreateTrackingWSTicket)
 
 	}
+
+	// WebSocket authentication uses a short-lived, one-use ticket issued to Admin.
+	api.GET("/admin/tracking/ws", handlers.TrackingWebSocket)
 
 	shipper := api.Group("/shipper")
 	shipper.Use(middleware.AuthRequired(), middleware.RequireRoles("Shipper"))
 	{
+		shipper.POST("/location", handlers.SubmitShipperLocation)
 		shipper.GET("/profile", handlers.GetShipperProfile)
 		shipper.PUT("/profile", handlers.UpdateShipperProfile)
 		shipper.GET("/orders", handlers.ShipperOrders)
@@ -75,8 +89,8 @@ func main() {
 	}
 
 	port := getEnv("APP_PORT", "8080")
-	log.Printf("API đang chạy tại http://localhost:%s", port)
-	if err := router.Run(getEnv("APP_HOST", "127.0.0.1") + ":" + port); err != nil {
+	log.Printf("API đang chạy tại http://localhost:%s (APP_HOST=%s)", port, getEnv("APP_HOST", "0.0.0.0"))
+	if err := router.Run(getEnv("APP_HOST", "0.0.0.0") + ":" + port); err != nil {
 		log.Fatal(err)
 	}
 }

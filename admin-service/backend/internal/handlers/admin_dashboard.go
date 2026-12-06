@@ -23,7 +23,7 @@ func DashboardSummary(c *gin.Context) {
 		bad(c, 500, "Không thể thống kê nhân viên vận chuyển")
 		return
 	}
-	if err := db().Table("shippers").Joins("JOIN users ON users.user_id = shippers.user_id").Where("users.status = ?", "active").Count(&activeShippers).Error; err != nil {
+	if err := db().Model(&models.Shipper{}).Joins("JOIN users ON users.user_id = shippers.user_id").Where("users.status = ?", "active").Count(&activeShippers).Error; err != nil {
 		bad(c, 500, "Không thể thống kê nhân viên đang hoạt động")
 		return
 	}

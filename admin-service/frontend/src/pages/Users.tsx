@@ -9,7 +9,7 @@ const roleLabels: Record<string, string> = {
 
 const fields:Field[] = [
   {name:'full_name',label:'Họ và tên',required:true},
-  {name:'email',label:'Email',required:true},
+  {name:'email',label:'Email',required:true,placeholder:'ten@gmail.com'},
   {name:'phone',label:'Số điện thoại'},
   {name:'password',label:'Mật khẩu',type:'password',required:true},
   {name:'address',label:'Địa chỉ'},
