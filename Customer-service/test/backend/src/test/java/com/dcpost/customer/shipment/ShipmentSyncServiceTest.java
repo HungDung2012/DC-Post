@@ -21,7 +21,7 @@ class ShipmentSyncServiceTest {
         var submission = new ShipmentSubmission("DC-SYNC", new ShipmentSubmission.Contact("Sender", "0900000000", "Origin"),
                 new ShipmentSubmission.Contact("Recipient", "0911111111", "Destination"),
                 new ShipmentSubmission.Parcel(BigDecimal.ONE, BigDecimal.TEN, BigDecimal.TEN, BigDecimal.TEN),
-                "HOME_PICKUP", null, "Note", List.of(new ShipmentSubmission.Item("Book", "Goods", 1, BigDecimal.TEN, null)));
+                "HOME_PICKUP", null, "Note", List.of(new ShipmentSubmission.Item("Book", "Goods", 1, BigDecimal.TEN, null)),42L,"ONLINE");
         var claim = new ShipmentSyncClaim(41, 1, now, "shipment:DC-SYNC", submission);
         when(state.tryClaim(41, now)).thenReturn(Optional.of(claim));
         when(shipping.submit(submission, claim.requestKey())).thenReturn(new SubmissionResult(OperationOutcome.CONFIRMED));

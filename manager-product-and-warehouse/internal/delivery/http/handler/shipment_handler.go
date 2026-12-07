@@ -21,7 +21,8 @@ type ShipmentService interface {
 	LookupCustomerParcel(context.Context, string) (dto.CustomerParcelLookupResp, error)
 	CancelCustomerParcel(context.Context, string, string, dto.CustomerParcelCancelReq) (dto.CustomerParcelOperationResp, error)
 	LookupCancellation(context.Context, string, string) (dto.CancellationLookupResp, error)
-	GetInternalTracking(context.Context, string) (dto.PublicShipmentTrackingResponse, error)
+	GetInternalTracking(context.Context, string) (dto.InternalShipmentTrackingResponse, error)
+	AssignCustomerParcelShipper(context.Context, string, dto.AssignCustomerParcelShipperReq) (dto.InternalShipmentTrackingResponse, error)
 	GetCustomerShipmentSummary(context.Context, int64, string, string) (dto.CustomerDashboardSummaryResp, error)
 }
 
@@ -102,7 +103,18 @@ func (h *ShipmentHandler) LookupCancellation(c *gin.Context) {
 }
 
 func (h *ShipmentHandler) GetInternalTracking(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
 	result, err := h.service.GetInternalTracking(c.Request.Context(), c.Param("tracking_code"))
+	respond(c, result, err, http.StatusOK, "OK")
+}
+
+func (h *ShipmentHandler) AssignCustomerParcelShipper(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	var req dto.AssignCustomerParcelShipperReq
+	if !bindJSON(c, &req) {
+		return
+	}
+	result, err := h.service.AssignCustomerParcelShipper(c.Request.Context(), c.Param("tracking_code"), req)
 	respond(c, result, err, http.StatusOK, "OK")
 }
 

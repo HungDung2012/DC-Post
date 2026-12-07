@@ -28,6 +28,8 @@ import { http } from "@/lib/http";
 import { money, dateTime, errorMessage, safeId } from "@/lib/format";
 import { getShipment } from "../api";
 import { declaredTotal } from "../schemas";
+import { shipmentRefreshInterval } from "../workflow";
+import { ShipmentGpsCard } from "../components/ShipmentGpsCard";
 import {
   CancelShipmentDialog,
   cancellationMessage,
@@ -41,13 +43,13 @@ export function ShipmentDetailPage() {
     routeId && /^[1-9]\d*$/.test(routeId) && Number.isSafeInteger(id),
   );
   const { account } = useAuth();
+  const started = useRef(Date.now());
   const [cancelOpen, setCancelOpen] = useState(false);
   const [paymentPage, setPaymentPage] = useState(0);
   const [paying, setPaying] = useState(false);
   const [paymentError, setPaymentError] = useState("");
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
-  const started = useRef(Date.now());
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
@@ -62,26 +64,10 @@ export function ShipmentDetailPage() {
     queryKey: ["shipment", account?.id, id],
     queryFn: ({ signal }) => getShipment(id, signal),
     enabled: valid && Boolean(account),
-    refetchInterval: (q) => {
-      if (
-        Date.now() - started.current >= 120000 ||
-        (axios.isAxiosError(q.state.error) &&
-          q.state.error.response?.status === 429)
-      )
-        return false;
-      const data = q.state.data;
-      if (!data) return false;
-      if (["REQUESTED", "UNKNOWN"].includes(data.shipment.cancellationStatus))
-        return 15000;
-      if (
-        ["PENDING", "PROCESSING", "UNKNOWN", "WAITING_PAYMENT"].includes(
-          data.shipment.syncStatus,
-        ) ||
-        data.tracking.availability === "UNAVAILABLE"
-      )
-        return 30000;
-      return false;
-    },
+    refetchInterval: q => shipmentRefreshInterval(
+      q.state.data,
+      axios.isAxiosError(q.state.error) ? q.state.error.response?.status : undefined,
+    ),
     refetchIntervalInBackground: false,
     retry: false,
   });
@@ -394,6 +380,9 @@ export function ShipmentDetailPage() {
                 }
               />
             </div>
+            {!detail.error && data && account && (
+              <ShipmentGpsCard key={`${account.id}:${id}`} id={id} detail={data} />
+            )}
             <div className={styles.columns}>
               <div className={styles.leftColumn}>
                 <Section title="Thông tin vận đơn" icon={<Package />}>

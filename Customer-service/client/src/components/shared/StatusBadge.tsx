@@ -18,11 +18,18 @@ const labels: Record<string, string> = {
   REJECTED: "Từ chối hủy",
   HOME_PICKUP: "Lấy hàng tận nơi",
   DROP_OFF: "Gửi tại bưu cục",
+  CREATED: "Đã tiếp nhận vận đơn",
+  IN_TRANSIT: "Đang vận chuyển",
+  AT_WAREHOUSE: "Đã đến kho",
+  OUT_FOR_DELIVERY: "Đang giao hàng",
+  DELIVERED: "Đã giao hàng",
+  DELIVERY_FAILED: "Giao hàng thất bại",
+  RETURNED: "Đã hoàn hàng",
 };
 export function StatusBadge({ value }: { value: string }) {
-  const tone = ["PAID", "SUCCESS", "SYNCED"].includes(value)
+  const tone = ["PAID", "SUCCESS", "SYNCED", "DELIVERED"].includes(value)
     ? "success"
-    : ["FAILED", "BLOCKED", "REJECTED"].includes(value)
+    : ["FAILED", "BLOCKED", "REJECTED", "DELIVERY_FAILED"].includes(value)
       ? "danger"
       : "neutral";
   return (

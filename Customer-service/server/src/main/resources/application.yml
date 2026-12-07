@@ -54,10 +54,15 @@ customer:
     access-token-duration: 24h
     refresh-token-duration: 7d
     cookie-secure: ${AUTH_COOKIE_SECURE:false}
+  pricing:
+    mode: ${PRICING_MODE:LOCAL}
+    first-kg-fee: ${PRICING_FIRST_KG_FEE:20000}
+    additional-kg-fee: ${PRICING_ADDITIONAL_KG_FEE:5000}
   integration:
-    pricing-base-url: ${PRICING_BASE_URL}
+    pricing-base-url: ${PRICING_BASE_URL:}
     warehouse-base-url: ${WAREHOUSE_BASE_URL}
     shipping-base-url: ${SHIPPING_BASE_URL}
+    warehouse-api-key: ${WAREHOUSE_API_KEY:}
     connect-timeout: 3s
     read-timeout: 10s
   internal:

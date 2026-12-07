@@ -144,7 +144,7 @@ func listPage(number, limit int) (domain.Page, error) {
 	if limit == 0 {
 		limit = 20
 	}
-	if number < 1 || limit < 1 || number-1 > math.MaxInt/limit {
+	if number < 1 || limit < 1 || limit > 100 || number-1 > math.MaxInt/limit {
 		return domain.Page{}, apperror.ErrInvalidRequest
 	}
 	return domain.Page{Limit: limit, Offset: (number - 1) * limit}, nil

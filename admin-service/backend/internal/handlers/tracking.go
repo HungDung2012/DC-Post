@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -24,8 +25,20 @@ type shipperLocationInput struct {
 // SubmitShipperLocation accepts GPS only from the authenticated Shipper account.
 // The client never chooses the user ID; it is read from the verified JWT.
 func SubmitShipperLocation(c *gin.Context) {
+	const maxGPSBody = 16 << 10
+	if c.Request.ContentLength > maxGPSBody {
+		bad(c, http.StatusRequestEntityTooLarge, "Dữ liệu GPS quá lớn")
+		return
+	}
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxGPSBody)
 	var input shipperLocationInput
-	if err := c.ShouldBindJSON(&input); err != nil || input.Latitude == nil || input.Longitude == nil {
+	err := c.ShouldBindJSON(&input)
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		bad(c, http.StatusRequestEntityTooLarge, "Dữ liệu GPS quá lớn")
+		return
+	}
+	if err != nil || input.Latitude == nil || input.Longitude == nil {
 		bad(c, http.StatusBadRequest, "Thiếu hoặc sai định dạng latitude/longitude")
 		return
 	}
@@ -41,10 +54,16 @@ func SubmitShipperLocation(c *gin.Context) {
 		bad(c, http.StatusBadRequest, "Tốc độ GPS không hợp lệ")
 		return
 	}
+	if input.HeadingDeg != nil && (*input.HeadingDeg < 0 || *input.HeadingDeg >= 360) {
+		bad(c, http.StatusBadRequest, "Hướng GPS không hợp lệ")
+		return
+	}
 
 	userID := c.GetUint("user_id")
+	lookupCtx, lookupCancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
+	defer lookupCancel()
 	var shipper models.Shipper
-	if err := db().Preload("User").Where("user_id = ?", userID).First(&shipper).Error; err != nil {
+	if err := db().WithContext(lookupCtx).Preload("User").Where("user_id = ?", userID).First(&shipper).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			bad(c, http.StatusForbidden, "Tài khoản chưa có hồ sơ Shipper đang hoạt động")
 			return
@@ -70,7 +89,9 @@ func SubmitShipperLocation(c *gin.Context) {
 		AccuracyM: input.AccuracyM, SpeedMPS: input.SpeedMPS, HeadingDeg: input.HeadingDeg,
 		RecordedAt: recordedAt, ReceivedAt: now,
 	}
-	if err := tracking.PublishLocation(c.Request.Context(), event); err != nil {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 6*time.Second)
+	defer cancel()
+	if err := tracking.PublishLocation(ctx, event); err != nil {
 		bad(c, http.StatusServiceUnavailable, "Chưa gửi được vị trí vào Kafka. Kiểm tra Kafka tại localhost:9092 rồi thử lại")
 		return
 	}
@@ -92,8 +113,10 @@ type trackingLocationDTO struct {
 }
 
 func ListTrackingLocations(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
+	defer cancel()
 	locations := make([]trackingLocationDTO, 0)
-	err := db().Table("shipper_locations AS sl").
+	err := db().WithContext(ctx).Table("shipper_locations AS sl").
 		Select("sl.user_id AS user_id, u.full_name, COALESCE(s.vehicle_plate, '') AS vehicle_plate, COALESCE(s.area, '') AS area, sl.latitude, sl.longitude, sl.accuracy_m, sl.speed_mps, sl.heading_deg, sl.recorded_at, sl.received_at").
 		Joins("JOIN users u ON u.user_id = sl.user_id").
 		Joins("LEFT JOIN shippers s ON s.user_id = u.user_id AND s.deleted_at IS NULL").
@@ -130,7 +153,9 @@ func TrackingWebSocket(c *gin.Context) {
 		return
 	}
 	var user models.User
-	if err := db().Preload("Roles").First(&user, userID).Error; err != nil || user.Status != "active" {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
+	defer cancel()
+	if err := db().WithContext(ctx).Preload("Roles").First(&user, userID).Error; err != nil || user.Status != "active" {
 		c.JSON(http.StatusUnauthorized, gin.H{"message": "Tài khoản quản trị không còn hoạt động"})
 		return
 	}
@@ -149,5 +174,19 @@ func TrackingWebSocket(c *gin.Context) {
 	if err != nil {
 		return
 	}
-	tracking.DefaultHub.Serve(conn)
+	tracking.DefaultHub.Serve(conn, userID, trackingAdminActive)
+}
+
+// Recheck the ticket identity for the lifetime of the open socket.
+func trackingAdminActive(ctx context.Context, userID uint) bool {
+	var user models.User
+	if err := db().WithContext(ctx).Preload("Roles").First(&user, userID).Error; err != nil || user.Status != "active" {
+		return false
+	}
+	for _, role := range user.Roles {
+		if role.RoleName == "Admin" {
+			return true
+		}
+	}
+	return false
 }

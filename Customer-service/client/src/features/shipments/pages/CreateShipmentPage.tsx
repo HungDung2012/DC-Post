@@ -27,16 +27,18 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AsyncState } from "@/components/shared/AsyncState";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { startVnpay } from "@/features/payments/api";
+import { getDropOffWarehouses } from "@/features/tracking/api";
 import { http } from "@/lib/http";
 import { errorMessage, money, safeId } from "@/lib/format";
 import { createShipment, quoteShipment } from "../api";
 import { declaredTotal, emptyShipment, shipmentSchema } from "../schemas";
+import { createShipmentBody } from "../workflow";
 import type { ShipmentForm } from "../schemas";
 import type { CreateShipmentRequest, ShipmentCreated } from "../types";
 import styles from "./create-shipment.module.css";
 const steps = ["Người gửi", "Người nhận", "Hàng hóa", "Xác nhận"];
 const stepFields: FieldPath<ShipmentForm>[][] = [
-  ["sender", "pickupMethod"],
+  ["sender", "pickupMethod", "dropOffWarehouseId"],
   ["recipient"],
   ["items", "parcel", "note"],
   ["paymentMethod"],
@@ -88,6 +90,20 @@ export function CreateShipmentPage() {
     parcel,
   });
   const parsed = shipmentSchema.safeParse(values);
+  const dropOffs = useQuery({
+    queryKey: ["drop-off-warehouses"],
+    queryFn: ({ signal }) => getDropOffWarehouses(signal),
+    enabled: Boolean(account),
+    staleTime: 60000,
+    retry: false,
+  });
+  useEffect(() => {
+    const selected = values.dropOffWarehouseId;
+    if (selected != null && (values.pickupMethod !== "DROP_OFF" ||
+      (dropOffs.data && !dropOffs.data.items.some(item => item.warehouseId === selected)))) {
+      setValue("dropOffWarehouseId", null, { shouldValidate: true });
+    }
+  }, [values.pickupMethod, values.dropOffWarehouseId, dropOffs.data, setValue]);
   const profile = useQuery({
     queryKey: ["profile", account?.id],
     queryFn: async ({ signal }) =>
@@ -225,7 +241,7 @@ export function CreateShipmentPage() {
       const result = shipmentSchema.parse(getValues());
       intent.current = {
         key: crypto.randomUUID(),
-        body: { ...result, dropOffWarehouseId: null, confirmedFee: fee },
+        body: createShipmentBody(result, fee),
       };
       try {
         sessionStorage.setItem(`shipment-create-pending:${account?.id}`, "1");
@@ -439,7 +455,7 @@ export function CreateShipmentPage() {
                         </legend>
                         <div className={styles.choiceGrid}>
                           <label
-                            className={`${styles.choiceCard} ${styles.choiceSelected}`}
+                            className={`${styles.choiceCard} ${values.pickupMethod === "HOME_PICKUP" ? styles.choiceSelected : ""}`}
                           >
                             <input
                               type="radio"
@@ -459,23 +475,55 @@ export function CreateShipmentPage() {
                             <CheckCircle2 className={styles.choiceCheck} />
                           </label>
                           <label
-                            className={styles.choiceCard}
-                            aria-disabled="true"
+                            className={`${styles.choiceCard} ${values.pickupMethod === "DROP_OFF" ? styles.choiceSelected : ""}`}
                           >
-                            <input type="radio" disabled />
+                            <input type="radio" value="DROP_OFF" {...register("pickupMethod")} />
                             <span className={styles.choiceIcon}>
                               <Store />
                             </span>
                             <span>
                               <strong>Gửi tại bưu cục</strong>
                               <small>
-                                Chưa khả dụng: chưa có danh sách bưu cục từ hệ
-                                thống.
+                                Mang kiện hàng đến bưu cục bạn chọn.
                               </small>
                             </span>
                           </label>
                         </div>
                       </fieldset>
+                      {values.pickupMethod === "DROP_OFF" && (
+                        <div className={styles.formGrid}>
+                          <label className={styles.field}>
+                            <span>Bưu cục nhận hàng</span>
+                            <select
+                              {...register("dropOffWarehouseId", {
+                                setValueAs: value => value === "" ? null : Number(value),
+                              })}
+                              disabled={dropOffs.isPending || Boolean(dropOffs.error)}
+                              aria-invalid={Boolean(errors.dropOffWarehouseId)}
+                            >
+                              <option value="">Chọn bưu cục</option>
+                              {dropOffs.data?.items.map(item => (
+                                <option key={item.warehouseId} value={item.warehouseId}>
+                                  {item.name} — {item.address}
+                                </option>
+                              ))}
+                            </select>
+                            {errors.dropOffWarehouseId && (
+                              <small role="alert">{errors.dropOffWarehouseId.message}</small>
+                            )}
+                          </label>
+                          {dropOffs.isPending && <p role="status">Đang tải bưu cục…</p>}
+                          {dropOffs.error && (
+                            <div role="alert">
+                              <p>{errorMessage(dropOffs.error)}</p>
+                              <button type="button" className="button button-ghost" onClick={() => void dropOffs.refetch()}>
+                                Tải lại bưu cục
+                              </button>
+                            </div>
+                          )}
+                          {dropOffs.data?.items.length === 0 && <p>Chưa có bưu cục nhận hàng. Bạn có thể chọn lấy hàng tận nơi.</p>}
+                        </div>
+                      )}
                       <div className={styles.hintBox}>
                         <MapPin />
                         <span>

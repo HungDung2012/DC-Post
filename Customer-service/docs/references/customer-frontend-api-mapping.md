@@ -1,6 +1,16 @@
+> Runtime additions and superseding adapter contracts: [warehouse bridge and local pricing](../warehouse-bridge-and-local-pricing.md).
+
 ﻿# Customer frontend API mapping
 
 ## Approved Customer prerequisites P1/P2/P3
+
+### GPS detail integration
+
+Authenticated detail also calls `GET /api/v1/customer/shipments/{id}/gps` with an
+account-scoped query key and abort signal. See [GPS DTO, states and setup](../customer-gps-tracking.md).
+Active GPS polls every 15 seconds, unavailable/missing assignment every 30 seconds;
+completed/auth/404/429 stop. Public tracking has no GPS. Coordinates older than
+120 seconds carry a stale warning; errors and terminal states hide cached points.
 
 All paths below are implemented in Customer controllers and require a valid CUSTOMER bearer session under the existing `/api/v1/customer/**` security rule. Identity comes from the principal. No client userId is accepted. Existing ProblemDetail error responses apply.
 
@@ -10,7 +20,7 @@ All paths below are implemented in Customer controllers and require a valid CUST
 
 Request: `{originAddress: string, destinationAddress: string, parcel: {weightKg: number, lengthCm: number, widthCm: number, heightCm: number}}`.
 
-Addresses are trimmed, required, max 500 characters. Parcel constraints match CreateShipmentRequest.Parcel: positive weight up to 7 integer/3 fractional digits; dimensions up to 8 integer/2 fractional digits. Response: `{amount: number, currency: "VND", receivedAt: string|null}`. receivedAt is upstream receipt information, not expiry. Only whole nonnegative VND up to 9999999999999 is accepted. Invalid input -> 400 VALIDATION_ERROR; upstream invalid response -> 502 EXTERNAL_INVALID_RESPONSE; upstream timeout/unavailability -> 503 via existing IntegrationException handling. No token, reservation, order, or payment is created. Create still compares confirmedFee with a fresh quote and can return FEE_CHANGED. This reuses PricingClient and its existing configured protocol; real external Pricing integration remains dependent on that service, and development protocol is not evidence of production compatibility.
+Addresses are trimmed, required, max 500 characters. Parcel constraints match CreateShipmentRequest.Parcel: positive weight up to 7 integer/3 fractional digits; dimensions up to 8 integer/2 fractional digits. Response: `{amount: number, currency: "VND", receivedAt: string|null}`. receivedAt is quote receipt information, not expiry. Only whole nonnegative VND up to 9999999999999 is accepted. Invalid input -> 400 VALIDATION_ERROR; invalid pricing response -> 502 EXTERNAL_INVALID_RESPONSE; optional HTTP timeout/unavailability -> 503 via existing IntegrationException handling. No token, reservation, order, or payment is created. Create compares confirmedFee with a fresh quote and can return FEE_CHANGED. Default `PRICING_MODE=LOCAL` uses `20000 + ceil(max(weightKg - 1, 0)) * 5000` VND with configurable rates and no external dependency. HTTP mode must be selected explicitly; its development protocol still needs confirmation before production use.
 
 ### P1: local dashboard
 

@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"shipment-admin/backend/internal/database"
@@ -62,7 +63,9 @@ func AuthRequired() gin.HandlerFunc {
 			return
 		}
 		var user models.User
-		if err := database.DB.Preload("Roles").First(&user, claims.UserID).Error; err != nil || user.Status != "active" {
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 3*time.Second)
+		defer cancel()
+		if err := database.DB.WithContext(ctx).Preload("Roles").First(&user, claims.UserID).Error; err != nil || user.Status != "active" {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"message": "Tài khoản không còn hoạt động"})
 			return
 		}
