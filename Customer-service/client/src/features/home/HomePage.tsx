@@ -35,7 +35,7 @@ const services = [
     icon: Search,
     number: "03",
     title: "Theo dõi trực tuyến",
-    body: "Đăng nhập để xem các vận đơn của bạn. Tra cứu công khai hiện chưa khả dụng.",
+    body: "Nhập mã vận đơn để xem trạng thái và các mốc vận chuyển, không cần đăng nhập.",
     link: "Tra cứu vận đơn",
   },
 ];

@@ -57,9 +57,18 @@ export const shipmentSchema = z.object({
       }),
     )
     .min(1),
-  pickupMethod: z.literal("HOME_PICKUP"),
+  pickupMethod: z.enum(["HOME_PICKUP", "DROP_OFF"]),
+  dropOffWarehouseId: z.number().int().positive().max(2147483647).nullable().optional(),
   paymentMethod: z.enum(["CASH", "VNPAY"]),
   note: z.string().max(16383),
+}).superRefine((shipment, context) => {
+  if (shipment.pickupMethod === "DROP_OFF" && shipment.dropOffWarehouseId == null) {
+    context.addIssue({
+      code: "custom",
+      path: ["dropOffWarehouseId"],
+      message: "Vui lòng chọn bưu cục nhận hàng.",
+    });
+  }
 });
 export type ShipmentForm = z.input<typeof shipmentSchema>;
 export const emptyShipment: ShipmentForm = {
@@ -70,6 +79,7 @@ export const emptyShipment: ShipmentForm = {
     { name: "", category: "", quantity: 1, declaredValue: "0", note: "" },
   ],
   pickupMethod: "HOME_PICKUP",
+  dropOffWarehouseId: null,
   paymentMethod: "CASH",
   note: "",
 };

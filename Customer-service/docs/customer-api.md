@@ -1,6 +1,11 @@
+> Current runtime contract: [warehouse bridge and local pricing](warehouse-bridge-and-local-pricing.md), including default local tariff and real tracking/summary routes. Earlier provisional `/dev` warehouse/shipping examples below are historical.
+
 # Customer API v1
 
-Cập nhật Task 23, 29/11/2026. Base URL development: `http://localhost:18080`.
+GPS tracking is implemented at authenticated `GET /api/v1/customer/shipments/{id}/gps`;
+see [GPS contract and setup](customer-gps-tracking.md). Only the owner can read it.
+
+Cập nhật tích hợp Warehouse và cước nội bộ, 06/12/2026. Base URL development: `http://localhost:18080`.
 Tài liệu này mô tả API đã triển khai do Customer Backend sở hữu. Không định nghĩa
 API Contract cho backend Go, Pricing, Warehouse hoặc nghiệp vụ vận chuyển.
 
@@ -9,6 +14,8 @@ API Contract cho backend Go, Pricing, Warehouse hoặc nghiệp vụ vận chuy�
 | Nhóm | Method | Path | Thành công | Xác thực |
 |---|---|---|---|---|
 | public | GET | `/api/v1/public/health` | 200, `{ "status": "UP" }` | Không cần token |
+| public | GET | `/api/v1/public/warehouses/drop-off` | 200, `{items:[{warehouseId,name,address}]}` | Không cần token |
+| public | GET | `/api/v1/public/tracking/{code}` | 200, tracking công khai đã lọc | Không cần token |
 | auth | GET | `/api/v1/auth/csrf` | 200, `{ "token": "…" }`, cookie XSRF-TOKEN | Không cần token |
 | auth | POST | `/api/v1/auth/register` | 201, CustomerAccount | Origin + CSRF |
 | auth | POST | `/api/v1/auth/login` | 200, AuthSession + refresh cookie | Origin + CSRF |
@@ -18,8 +25,13 @@ API Contract cho backend Go, Pricing, Warehouse hoặc nghiệp vụ vận chuy�
 | customer | PUT | `/api/v1/customer/profile` | 200, CustomerProfile | Bearer |
 | customer | POST | `/api/v1/customer/change-password` | 204, thu hồi phiên | Bearer |
 | customer | POST | `/api/v1/customer/shipments` | 201, ShipmentCreated | Bearer + Idempotency-Key |
+| customer | POST | `/api/v1/customer/quotes` | 200, phí server tính | Bearer |
+| customer | GET | `/api/v1/customer/dashboard` | 200, local metrics và Shipping metrics/availability | Bearer |
+| customer | GET | `/api/v1/customer/refunds` | 200, trang lịch sử hoàn tiền | Bearer |
+| customer | GET | `/api/v1/customer/refunds/{id}` | 200, chi tiết hoàn tiền | Bearer |
 | customer | GET | `/api/v1/customer/shipments` | 200, trang vận đơn | Bearer |
 | customer | GET | `/api/v1/customer/shipments/{id}` | 200, snapshot + tracking | Bearer |
+| customer | GET | `/api/v1/customer/shipments/{id}/gps` | 200, ShipmentGps, no-store | Bearer, owner only |
 | customer | POST | `/api/v1/customer/shipments/{id}/payments/vnpay` | 200, VnPayPaymentResponse | Bearer |
 | payments | GET | `/api/v1/payments/vnpay/ipn` | 200, RspCode/Message | Chữ ký VNPay |
 | payments | GET | `/api/v1/payments/vnpay/return` | 302, trang kết quả cố định | Điều hướng |
@@ -29,9 +41,9 @@ API Contract cho backend Go, Pricing, Warehouse hoặc nghiệp vụ vận chuy�
 | customer | GET | `/api/v1/customer/payments/{id}` | 200, PaymentSummary | Bearer |
 | customer | POST | `/api/v1/customer/shipments/{id}/cancellations` | 200, CancellationResponse | Bearer + Idempotency-Key |
 
-Hiện có 18 path, 20 operation. Không có API sửa/xóa vận đơn. API lịch sử refund,
-tra cứu công khai, dashboard, báo phí và danh sách bưu cục cho Frontend còn
-ở các task sau; chưa xuất bản các endpoint này trong OpenAPI.
+Không có API sửa/xóa vận đơn. Lịch sử refund chỉ đọc; worker tạo/đối soát hoàn tiền
+vẫn chưa triển khai. API báo phí dùng cước nội bộ mặc định; khi tạo đơn server tính
+lại phí và kiểm tra `confirmedFee`, không lấy tiền do client tự quyết định.
 
 ## Xác nhận CASH và lịch sử thanh toán
 
@@ -107,12 +119,12 @@ Scheduler đọc REQUESTED/UNKNOWN đến hạn trong shipments; không có bả
 SHIPMENT_SYNC_PROCESSING_TIMEOUT (hiện 2 phút, lớn hơn tổng timeout HTTP); kết quả
 chưa rõ hẹn lại theo SHIPMENT_SYNC_RECONCILIATION_DELAY (hiện 1 phút).
 
-Interface `findCancellation` mặc định UNSUPPORTED vì chưa có contract Go chính
-thức. HTTP adapter hiện không tự tạo endpoint query hủy; khi thiếu capability này,
-UNKNOWN tiếp tục hiển thị đang xử lý. Cần nhóm cung cấp tra cứu authoritative
-theo tracking code và key trước khi tích hợp thật. NOT_FOUND submission không
-được dùng thay kết quả hủy. Khóa phía ngoài ổn định theo tracking code và request
-key; protocol `/dev/` chỉ phục vụ development, chưa chứng minh Shipping thật.
+HTTP adapter tra cứu kết quả hủy qua
+`GET /api/v1/internal/shipments/submissions/{code}/cancellations/{key}` của Warehouse,
+gửi `X-API-Key` và kiểm tra đúng code/key trong phản hồi. Interface vẫn có fallback
+UNSUPPORTED cho implementation không hỗ trợ; UNKNOWN tiếp tục đối soát, không gửi
+lại lệnh hủy mù. NOT_FOUND submission không được dùng thay kết quả hủy. Khóa phía
+ngoài ổn định theo tracking code và request key; xem hợp đồng runtime ở đầu tài liệu.
 
 Callback PAID và hủy cùng khóa shipment; PAID được giữ, đơn đã hủy không được mở
 đồng bộ lại. REJECTED cho phép tiếp tục đồng bộ khi đủ điều kiện, vẫn kiểm tra PAID

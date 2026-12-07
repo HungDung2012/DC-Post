@@ -105,8 +105,10 @@ không tạo lần gửi mới trong lúc đang có yêu cầu hủy.
 
 Cancellation scheduler dùng cancellation_next_check_at làm lease/lịch kiểm tra,
 commit trước HTTP, kiểm tra lại lease khi áp kết quả. UNKNOWN chỉ query, không
-resend cancel. Adapter chưa có contract lookup hủy mặc định UNSUPPORTED; giữ đang
-xử lý và chờ mapping được nhóm xác nhận. Chi tiết trong ../customer-api.md.
+resend cancel. HTTP adapter hiện dùng API Warehouse tra cứu hủy theo tracking code
+và key; implementation khác vẫn có thể trả UNSUPPORTED và giữ đang xử lý.
+Chi tiết trong [Customer API](../customer-api.md) và
+[hợp đồng Warehouse](../warehouse-bridge-and-local-pricing.md).
 
 ## Cấu hình development
 

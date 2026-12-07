@@ -8,6 +8,7 @@ import type {
   ShipmentDetail,
   ShipmentFilters,
   ShipmentList,
+  ShipmentGps,
 } from "./types";
 const path = "/api/v1/customer/shipments";
 export async function listShipments(
@@ -23,6 +24,10 @@ export async function getShipment(id: number, signal?: AbortSignal) {
   if (!safeId(data.shipment.shipmentId) || data.shipment.shipmentId !== id)
     throw new Error("Invalid shipment response identifier");
   return data;
+}
+export async function getShipmentGps(id: number, signal?: AbortSignal) {
+  if (!safeId(id)) throw new Error("Invalid shipment identifier");
+  return (await http.get<ShipmentGps>(`${path}/${id}/gps`, { signal })).data;
 }
 export async function createShipment(body: CreateShipmentRequest, key: string) {
   const data = (

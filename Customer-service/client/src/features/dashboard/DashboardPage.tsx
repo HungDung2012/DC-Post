@@ -42,7 +42,15 @@ interface Dashboard {
     recipientName: string;
     createdAt: string;
   }[];
-  shippingMetricsAvailability: "UNAVAILABLE";
+  shippingMetricsAvailability: "AVAILABLE" | "UNAVAILABLE";
+  shippingMetrics: {
+    total: number;
+    created: number;
+    inTransit: number;
+    delivered: number;
+    failed: number;
+    cancelled: number;
+  } | null;
 }
 export function DashboardPage() {
   const { account } = useAuth();
@@ -56,7 +64,21 @@ export function DashboardPage() {
           params: { days },
         })
       ).data,
+    enabled: Boolean(account),
+    refetchInterval: 60000,
+    refetchIntervalInBackground: false,
+    retry: false,
   });
+  const shipping = query.data?.shippingMetricsAvailability === "AVAILABLE"
+    ? query.data.shippingMetrics : null;
+  const shippingGroups = shipping ? [
+    { name: "Chờ vận chuyển", value: shipping.created, color: "#94a3b8" },
+    { name: "Đang vận chuyển", value: shipping.inTransit, color: "#0ea5e9" },
+    { name: "Đã giao", value: shipping.delivered, color: "#10b981" },
+    { name: "Giao thất bại / hoàn hàng", value: shipping.failed, color: "#f43f5e" },
+    { name: "Đã hủy", value: shipping.cancelled, color: "#64748b" },
+  ] : [];
+  const shippingCaption = shipping ? "Đơn đã được bên vận chuyển tiếp nhận" : "Chưa lấy được dữ liệu vận chuyển";
   const metrics = [
     {
       title: "Tổng vận đơn",
@@ -65,11 +87,11 @@ export function DashboardPage() {
       icon: Package,
       tone: "iconBlue",
     },
-    { title: "Chờ lấy hàng", icon: Clock3, tone: "iconAmber" },
-    { title: "Đang vận chuyển", icon: Truck, tone: "iconIndigo" },
-    { title: "Giao thành công", icon: CheckCircle2, tone: "iconGreen" },
-    { title: "Giao thất bại", icon: XCircle, tone: "iconRed" },
-    { title: "Đã hủy", icon: XCircle, tone: "iconSlate" },
+    { title: "Chờ vận chuyển", value: shipping?.created, caption: shippingCaption, icon: Clock3, tone: "iconAmber" },
+    { title: "Đang vận chuyển", value: shipping?.inTransit, caption: shippingCaption, icon: Truck, tone: "iconIndigo" },
+    { title: "Giao thành công", value: shipping?.delivered, caption: shippingCaption, icon: CheckCircle2, tone: "iconGreen" },
+    { title: "Giao thất bại / hoàn hàng", value: shipping?.failed, caption: shippingCaption, icon: XCircle, tone: "iconRed" },
+    { title: "Đã hủy", value: shipping?.cancelled, caption: shippingCaption, icon: XCircle, tone: "iconSlate" },
     {
       title: "Phí đã thanh toán",
       value: query.data ? money(query.data.paidShippingFee) : "—",
@@ -221,13 +243,28 @@ export function DashboardPage() {
                   </CardTitle>
                 </CardHeader>
                 <CardContent className={styles.distributionContent}>
-                  <div className="async-state">
-                    <Truck />
-                    <p>Chưa có dữ liệu thống kê vận chuyển.</p>
-                    <small>
-                    Thống kê sẽ hiển thị khi dữ liệu vận chuyển sẵn sàng.
-                    </small>
-                  </div>
+                  {shipping ? (
+                    <>
+                      <p className={styles.panelDescription}>{shipping.total} vận đơn đã được tiếp nhận trong kỳ</p>
+                      <ul className={styles.distributionLegend} aria-label="Số vận đơn theo trạng thái">
+                        {shippingGroups.map(group => (
+                          <li key={group.name}>
+                            <span className={styles.legendName}>
+                              <i className={styles.legendDot} style={{ background: group.color }} />
+                              {group.name}
+                            </span>
+                            <strong className={styles.legendValue}>{group.value}</strong>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : (
+                    <div className="async-state" role="status">
+                      <Truck />
+                      <p>Chưa lấy được thống kê từ dịch vụ vận chuyển.</p>
+                      <small>Dữ liệu tạo đơn và thanh toán vẫn được hiển thị.</small>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
             </div>
