@@ -9,6 +9,7 @@ import {
   Check,
   Copy,
   CreditCard,
+  FileText,
   Info,
   MapPin,
   Package,
@@ -29,6 +30,7 @@ import { money, dateTime, errorMessage, safeId } from "@/lib/format";
 import { getShipment } from "../api";
 import { declaredTotal } from "../schemas";
 import { shipmentRefreshInterval } from "../workflow";
+import { ShipmentReceipt } from "../ShipmentReceipt";
 import { ShipmentGpsCard } from "../components/ShipmentGpsCard";
 import {
   CancelShipmentDialog,
@@ -45,6 +47,7 @@ export function ShipmentDetailPage() {
   const { account } = useAuth();
   const started = useRef(Date.now());
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [receiptOpen, setReceiptOpen] = useState(false);
   const [paymentPage, setPaymentPage] = useState(0);
   const [paying, setPaying] = useState(false);
   const [paymentError, setPaymentError] = useState("");
@@ -335,6 +338,12 @@ export function ShipmentDetailPage() {
                 </Button>
               )}
             </div>
+            <div>
+              <Button type="button" variant="outline" aria-expanded={receiptOpen} onClick={() => setReceiptOpen((value) => !value)}>
+                <FileText /> {receiptOpen ? "Ẩn phiếu gửi hàng" : "Xem phiếu gửi hàng"}
+              </Button>
+            </div>
+            {receiptOpen && <ShipmentReceipt key={shipment.shipmentId} shipment={shipment} />}
             <div className={styles.statusGrid}>
               <StatusCard
                 neutral

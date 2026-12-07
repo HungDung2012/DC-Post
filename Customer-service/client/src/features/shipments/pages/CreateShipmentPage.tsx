@@ -33,6 +33,7 @@ import { errorMessage, money, safeId } from "@/lib/format";
 import { createShipment, quoteShipment } from "../api";
 import { declaredTotal, emptyShipment, shipmentSchema } from "../schemas";
 import { createShipmentBody } from "../workflow";
+import { CreatedShipmentReceipt } from "../ShipmentReceipt";
 import type { ShipmentForm } from "../schemas";
 import type { CreateShipmentRequest, ShipmentCreated } from "../types";
 import styles from "./create-shipment.module.css";
@@ -340,6 +341,7 @@ export function CreateShipmentPage() {
         </div>
       )}
       {created ? (
+        <>
         <Card className={styles.successCard}>
           <CardContent className={styles.successContent}>
             <span className={styles.successIcon}>
@@ -383,6 +385,8 @@ export function CreateShipmentPage() {
             </div>
           </CardContent>
         </Card>
+        {account && <CreatedShipmentReceipt key={created.shipmentId} id={created.shipmentId} accountId={account.id} />}
+        </>
       ) : (
         <>
           <ol className={styles.stepper} aria-label="Tiến trình tạo vận đơn">

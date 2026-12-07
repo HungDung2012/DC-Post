@@ -7,6 +7,10 @@
 
 ## 1. Quy Tắc Từ Chối (Mandatory Rejection Protocol)
 
+### Ngoại lệ đã được người dùng chấp thuận ngày 07/12/2026 — Phiếu gửi hàng
+
+Cho phép sửa `Customer-service/` để hiển thị phiếu sau khi tạo vận đơn và mở lại từ chi tiết vận đơn; có người gửi/nhận, địa chỉ, hàng hóa, phí vận chuyển, mã vận đơn và QR chứa đúng chuỗi mã vận đơn (không chứa URL). Cho phép xuất PDF tiếng Việt, tải về và mở để in; thêm thư viện PDF/QR, kiểm thử và tài liệu trong Customer. Dùng dữ liệu hiện có, không thêm hóa đơn thuế, COD, pricing, thanh toán, Auth hoặc migration. Tài liệu này ghi nhận ngoại lệ đã được người dùng xác nhận trực tiếp.
+
 ### Ngoại lệ đã được người dùng chấp thuận ngày 06/12/2026
 
 Trong đợt sửa theo báo cáo `docs/reviews/2026-12-06-api-database-kafka-audit.md`, người dùng đã chỉ đạo trực tiếp sửa tích hợp Customer, Kafka/GPS, lỗi nghiệp vụ, database và quyền Admin. Được sửa `Customer-service/` và `admin-service/` để khắc phục các điểm đó, kèm test/config/tài liệu liên quan. Giữ nghiệp vụ và quyền sở hữu từng service; không xây thêm phân hệ Shipper/Auth/Shop hay thay quy tắc VNPay. Người dùng xác nhận chưa có Pricing service và yêu cầu tính cước đơn giản tại Customer: mặc định 20.000 VND cho kg đầu, thêm 5.000 VND cho mỗi kg tăng thêm làm tròn lên; lưu vào `shipments.shipping_fee` hiện có. Không tạo thêm bảng database. Không chạy migration, AutoMigrate hoặc thay đổi dữ liệu thật khi chưa có môi trường kiểm thử tách biệt. Ngoại lệ này chỉ áp dụng cho đợt sửa audit nêu trên.
