@@ -9,10 +9,13 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration
-@EnableConfigurationProperties(IntegrationProperties.class)
+@EnableConfigurationProperties({IntegrationProperties.class, PricingProperties.class})
 public class IntegrationConfiguration {
     @Bean
-    PricingClient pricingClient(IntegrationProperties properties, Clock clock) {
+    PricingClient pricingClient(IntegrationProperties properties, PricingProperties rates, Clock clock) {
+        if(rates.mode()==PricingProperties.Mode.LOCAL) return new LocalPricingClient(rates,clock);
+        if(properties.pricingBaseUrl()==null || properties.pricingBaseUrl().isBlank())
+            throw new IllegalArgumentException("PRICING_BASE_URL is required when PRICING_MODE=HTTP");
         return new PricingHttpAdapter(properties.pricingBaseUrl(), properties.connectTimeout(), properties.readTimeout(), clock);
     }
 
@@ -23,6 +26,6 @@ public class IntegrationConfiguration {
 
     @Bean
     ShippingClient shippingClient(IntegrationProperties properties) {
-        return new ShippingHttpAdapter(properties.shippingBaseUrl(), properties.connectTimeout(), properties.readTimeout());
+        return new ShippingHttpAdapter(properties.shippingBaseUrl(), properties.connectTimeout(), properties.readTimeout(), properties.warehouseApiKey());
     }
 }

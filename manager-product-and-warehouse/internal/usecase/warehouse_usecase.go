@@ -38,6 +38,7 @@ func (uc *WarehouseUsecase) CreateWarehouse(ctx context.Context, actor Actor, re
 	if err != nil {
 		return dto.WarehouseResponse{}, err
 	}
+	warehouse.IsDropOff = req.IsDropOff == nil || *req.IsDropOff
 	if err := uc.warehouses.CreateWarehouse(ctx, &warehouse); err != nil {
 		return dto.WarehouseResponse{}, err
 	}
@@ -63,6 +64,20 @@ func (uc *WarehouseUsecase) ListWarehouses(ctx context.Context, actor Actor, que
 	return result, total, nil
 }
 
+func (uc *WarehouseUsecase) ListDropOffWarehouses(ctx context.Context) ([]dto.DropOffWarehouseResponse, error) {
+	warehouses, err := uc.warehouses.ListDropOffWarehouses(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]dto.DropOffWarehouseResponse, 0, len(warehouses))
+	for _, warehouse := range warehouses {
+		result = append(result, dto.DropOffWarehouseResponse{
+			WarehouseID: warehouse.ID, WarehouseName: warehouse.Name, Address: warehouse.Address,
+		})
+	}
+	return result, nil
+}
+
 func (uc *WarehouseUsecase) UpdateWarehouse(ctx context.Context, actor Actor, id int, req dto.WarehouseReq) (dto.WarehouseResponse, error) {
 	if err := requireAdmin(actor); err != nil {
 		return dto.WarehouseResponse{}, err
@@ -72,7 +87,7 @@ func (uc *WarehouseUsecase) UpdateWarehouse(ctx context.Context, actor Actor, id
 		return dto.WarehouseResponse{}, apperror.ErrInvalidRequest
 	}
 	warehouse.ID = id
-	if err := uc.warehouses.UpdateWarehouse(ctx, &warehouse); err != nil {
+	if err := uc.warehouses.UpdateWarehouse(ctx, &warehouse, req.IsDropOff); err != nil {
 		return dto.WarehouseResponse{}, err
 	}
 	return warehouseResponse(warehouse), nil
@@ -91,7 +106,9 @@ func warehouseSummary(warehouse domain.Warehouse) dto.WarehouseSummary {
 }
 
 func warehouseResponse(warehouse domain.Warehouse) dto.WarehouseResponse {
-	return dto.WarehouseResponse{WarehouseSummary: warehouseSummary(warehouse), Address: warehouse.Address}
+	return dto.WarehouseResponse{
+		WarehouseSummary: warehouseSummary(warehouse), Address: warehouse.Address, IsDropOff: warehouse.IsDropOff,
+	}
 }
 
 func (uc *WarehouseUsecase) AssignStaff(ctx context.Context, actor Actor, warehouseID int, req dto.AssignStaffReq) error {

@@ -55,7 +55,7 @@ public class ShipmentSyncStateService {
                 new ShipmentSubmission.Parcel(shipment.getWeight(), shipment.getLength(), shipment.getWidth(), shipment.getHeight()),
                 shipment.getPickupMethod().name(), shipment.getDropOffWarehouseId() == null ? null : shipment.getDropOffWarehouseId().toString(),
                 shipment.getNote(), shipment.getItems().stream().map(item -> new ShipmentSubmission.Item(item.getName(),
-                        item.getCategory(), item.getQuantity(), item.getDeclaredValue(), item.getNote())).toList());
+                        item.getCategory(), item.getQuantity(), item.getDeclaredValue(), item.getNote())).toList(), shipment.getCustomerId(), shipment.getCreationChannel().name());
         return Optional.of(new ShipmentSyncClaim(shipmentId, shipment.getSyncAttemptCount(), shipment.getSyncStartedAt(),
                 "shipment:" + shipment.getTrackingCode(), submission));
     }

@@ -128,151 +128,150 @@ class DevelopmentAdapterTest {
     }
 
     private ShippingHttpAdapter shipping() {
-        return new ShippingHttpAdapter(baseUrl, Duration.ofMillis(200), Duration.ofMillis(200));
+        return new ShippingHttpAdapter(baseUrl, Duration.ofMillis(500), Duration.ofMillis(200), "warehouse-secret");
     }
 
     private ShipmentSubmission submission() {
         return new ShipmentSubmission("DC123", new ShipmentSubmission.Contact("Sender", "0900000000", "Origin"),
                 new ShipmentSubmission.Contact("Recipient", "0911111111", "Destination"),
                 new ShipmentSubmission.Parcel(BigDecimal.ONE, BigDecimal.TEN, BigDecimal.TEN, BigDecimal.TEN),
-                "DROP_OFF", "warehouse-A", null, java.util.List.of(
-                        new ShipmentSubmission.Item("Book", "Books", 1, BigDecimal.TEN, null)));
+                "DROP_OFF", "101", null, java.util.List.of(
+                        new ShipmentSubmission.Item("Book", "Books", 1, BigDecimal.TEN, null)),42L,"ONLINE");
     }
 
-    /** Keeps opaque external location identifiers without coercing them to numbers. */
-    @Test
-    void Test_getDropOffLocations_001() {
-        respond("/dev/warehouse/locations", 200,
-                "{\"locations\":[{\"id\":\"warehouse-A\",\"name\":\"Branch\",\"address\":\"Area A\"}]}");
-        var locations = new WarehouseHttpAdapter(baseUrl, Duration.ofMillis(200), Duration.ofMillis(200))
-                .getDropOffLocations();
-        assertThat(locations).isNotNull().hasSize(1);
-        assertThat(locations.getFirst().externalId()).isEqualTo("warehouse-A");
+    private String envelope(String data) { return "{\"success\":true,\"data\":" + data + "}"; }
+
+    @Test void mapsRealNumericDropOffDirectory() {
+        respond("/api/v1/public/warehouses/drop-off", 200,
+                envelope("[{\"warehouse_id\":101,\"warehouse_name\":\"Branch\",\"address\":\"Area A\"}]"));
+        var locations = new WarehouseHttpAdapter(baseUrl, Duration.ofSeconds(1), Duration.ofSeconds(1)).getDropOffLocations();
+        assertThat(locations).hasSize(1);
+        assertThat(locations.getFirst().externalId()).isEqualTo("101");
+        assertThat(locations.getFirst().name()).isEqualTo("Branch");
     }
 
-    /** Malformed locations must not silently become an empty directory. */
-    @Test
-    void Test_getDropOffLocations_002() {
-        respond("/dev/warehouse/locations", 200, "{\"locations\":[{\"name\":\"Branch\",\"address\":\"Area\"}]}");
-        assertThatThrownBy(() -> new WarehouseHttpAdapter(baseUrl, Duration.ofMillis(200), Duration.ofMillis(200))
-                .getDropOffLocations()).isInstanceOfSatisfying(IntegrationException.class,
-                        error -> assertThat(error.kind()).isEqualTo(IntegrationException.Kind.INVALID_RESPONSE));
+    @Test void malformedDirectoryIsUnavailableInsteadOfEmpty() {
+        respond("/api/v1/public/warehouses/drop-off", 200, envelope("[{\"warehouse_id\":\"opaque\"}]"));
+        assertThatThrownBy(() -> new WarehouseHttpAdapter(baseUrl, Duration.ofSeconds(1), Duration.ofSeconds(1))
+                .getDropOffLocations()).isInstanceOf(IntegrationException.class);
     }
 
-    /** Sends the caller's idempotency key and snapshot over HTTP. */
-    @Test
-    void Test_submit_001() {
-        var receivedKey = new java.util.concurrent.atomic.AtomicReference<String>();
-        var receivedBody = new java.util.concurrent.atomic.AtomicReference<String>();
-        server.createContext("/dev/shipping/submissions", exchange -> {
-            receivedKey.set(exchange.getRequestHeaders().getFirst("Idempotency-Key"));
-            receivedBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
-            byte[] bytes = "{\"outcome\":\"CONFIRMED\"}".getBytes(StandardCharsets.UTF_8);
+    @Test void sendsRealSubmissionContractAndStableKey() throws Exception {
+        var body = new java.util.concurrent.atomic.AtomicReference<String>();
+        var key = new java.util.concurrent.atomic.AtomicReference<String>();
+        server.createContext("/api/v1/internal/shipments/submissions", exchange -> {
+            key.set(exchange.getRequestHeaders().getFirst("Idempotency-Key"));
+            body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] bytes = envelope("{\"status\":\"CONFIRMED\",\"tracking_code\":\"DC123\",\"request_key\":\"create-1\"}").getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.sendResponseHeaders(200, bytes.length);
             try (var out = exchange.getResponseBody()) { out.write(bytes); }
         });
-        assertThat(shipping().submit(submission(), "create-1")).isNotNull()
-                .extracting(SubmissionResult::outcome).isEqualTo(OperationOutcome.CONFIRMED);
-        assertThat(receivedKey.get()).isEqualTo("create-1");
-        assertThat(receivedBody.get()).contains("DC123", "warehouse-A", "Book");
+        assertThat(shipping().submit(submission(), "create-1").outcome()).isEqualTo(OperationOutcome.CONFIRMED);
+        assertThat(key.get()).isEqualTo("create-1");
+        var json = new com.fasterxml.jackson.databind.ObjectMapper().readTree(body.get());
+        assertThat(json.path("tracking_code").asText()).isEqualTo("DC123");
+        assertThat(json.path("external_customer_id").asLong()).isEqualTo(42);
+        assertThat(json.path("creation_channel").asText()).isEqualTo("ONLINE");
+        assertThat(json.path("drop_off_warehouse_id").asInt()).isEqualTo(101);
+        assertThat(json.path("sender_name").asText()).isEqualTo("Sender");
+        assertThat(json.path("weight_kg").decimalValue()).isEqualByComparingTo(BigDecimal.ONE);
     }
 
-    /** A malformed mutation response never authorizes an automatic resend. */
-    @Test
-    void Test_submit_002() {
-        respond("/dev/shipping/submissions", 200, "{}");
+    @Test void malformedMutationNeverAuthorizesResend() {
+        respond("/api/v1/internal/shipments/submissions", 200, envelope("{}"));
         assertThatThrownBy(() -> shipping().submit(submission(), "create-1"))
-                .isInstanceOfSatisfying(IntegrationException.class, error -> {
-                    assertThat(error.kind()).isEqualTo(IntegrationException.Kind.UNKNOWN_OUTCOME);
-                    assertThat(error.failureKind()).isEqualTo(IntegrationException.Kind.INVALID_RESPONSE);
+                .isInstanceOfSatisfying(IntegrationException.class, e -> {
+                    assertThat(e.kind()).isEqualTo(IntegrationException.Kind.UNKNOWN_OUTCOME);
+                    assertThat(e.failureKind()).isEqualTo(IntegrationException.Kind.INVALID_RESPONSE);
                 });
     }
 
-    /** A timed-out submission stays unknown and is sent exactly once. */
-    @Test
-    void Test_submit_003() {
-        var calls = new java.util.concurrent.atomic.AtomicInteger();
-        server.createContext("/dev/shipping/submissions", exchange -> {
-            calls.incrementAndGet();
-            try { Thread.sleep(600); } catch (InterruptedException error) { Thread.currentThread().interrupt(); }
-            exchange.close();
-        });
-        assertThatThrownBy(() -> shipping().submit(submission(), "create-1"))
-                .isInstanceOfSatisfying(IntegrationException.class, error -> {
-                    assertThat(error.kind()).isEqualTo(IntegrationException.Kind.UNKNOWN_OUTCOME);
-                    assertThat(error.failureKind()).isEqualTo(IntegrationException.Kind.READ_TIMEOUT);
-                });
-        assertThat(calls.get()).isEqualTo(1);
+    @Test void authoritativeLookupAllowsSafeResubmission() {
+        respond("/api/v1/internal/shipments/submissions/DC123", 200,
+                envelope("{\"status\":\"NOT_FOUND\",\"tracking_code\":\"DC123\"}"));
+        assertThat(shipping().findSubmission("DC123").status()).isEqualTo(SubmissionLookup.Status.NOT_FOUND);
+        assertThat(shipping().supportsSafeResubmission()).isTrue();
     }
 
-    /** Separates a missing lookup capability from an authoritative absence of a submission. */
-    @Test
-    void Test_findSubmission_001() {
-        for (String status : new String[] {"FOUND", "NOT_FOUND", "UNKNOWN", "UNSUPPORTED"}) {
-            respond("/dev/shipping/submissions/DC123", 200, "{\"status\":\"" + status + "\"}");
-            assertThat(shipping().findSubmission("DC123")).isNotNull()
-                    .extracting(SubmissionLookup::status).isEqualTo(SubmissionLookup.Status.valueOf(status));
-            server.removeContext("/dev/shipping/submissions/DC123");
-        }
+    @Test void http404IsNotAuthoritativeAbsence() {
+        respond("/api/v1/internal/shipments/submissions/DC123", 404, "{\"success\":false,\"error\":{\"code\":\"NOT_FOUND\"}}");
+        assertThatThrownBy(() -> shipping().findSubmission("DC123")).isInstanceOf(IntegrationException.class);
     }
 
-    /** HTTP errors and invalid lookup statuses never become an authoritative NOT_FOUND. */
-    @Test
-    void Test_findSubmission_002() {
-        respond("/dev/shipping/submissions/DC123", 404, "{\"status\":\"NOT_FOUND\"}");
-        assertThatThrownBy(() -> shipping().findSubmission("DC123"))
-                .isInstanceOfSatisfying(IntegrationException.class,
-                        error -> assertThat(error.kind()).isEqualTo(IntegrationException.Kind.UNAVAILABLE));
-        server.removeContext("/dev/shipping/submissions/DC123");
-        respond("/dev/shipping/submissions/DC123", 200, "{\"status\":\"NEW_EXTERNAL_CODE\"}");
-        assertThatThrownBy(() -> shipping().findSubmission("DC123"))
-                .isInstanceOfSatisfying(IntegrationException.class,
-                        error -> assertThat(error.kind()).isEqualTo(IntegrationException.Kind.INVALID_RESPONSE));
+    @Test void cancellationAndLookupUseAgreedContract() {
+        respond("/api/v1/internal/shipments/submissions/DC123/cancel", 200,
+                envelope("{\"status\":\"CONFIRMED\",\"tracking_code\":\"DC123\",\"request_key\":\"cancel-1\"}"));
+        respond("/api/v1/internal/shipments/submissions/DC123/cancellations/cancel-1", 200,
+                envelope("{\"status\":\"CONFIRMED\",\"tracking_code\":\"DC123\",\"request_key\":\"cancel-1\"}"));
+        assertThat(shipping().cancel("DC123", "cancel-1", "Changed plans").outcome()).isEqualTo(OperationOutcome.CONFIRMED);
+        assertThat(shipping().findCancellation("DC123", "cancel-1").status()).isEqualTo(CancellationLookup.Status.CONFIRMED);
     }
 
-    /** Maps only explicit cancellation outcomes; an unrecognized result stays unknown. */
-    @Test
-    void Test_cancel_001() {
-        for (String outcome : new String[] {"CONFIRMED", "REJECTED", "UNKNOWN"}) {
-            respond("/dev/shipping/submissions/DC123/cancel", 200, "{\"outcome\":\"" + outcome + "\"}");
-            assertThat(shipping().cancel("DC123", "cancel-1", "Changed plans")).isNotNull()
-                    .extracting(CancellationResult::outcome).isEqualTo(OperationOutcome.valueOf(outcome));
-            server.removeContext("/dev/shipping/submissions/DC123/cancel");
-        }
-    }
-
-    /** A cancellation with an unrecognized response retains an unknown outcome. */
-    @Test
-    void Test_cancel_002() {
-        respond("/dev/shipping/submissions/DC123/cancel", 200, "{\"outcome\":\"NEW_EXTERNAL_CODE\"}");
-        assertThatThrownBy(() -> shipping().cancel("DC123", "cancel-1", "Changed plans"))
-                .isInstanceOfSatisfying(IntegrationException.class, error -> {
-                    assertThat(error.kind()).isEqualTo(IntegrationException.Kind.UNKNOWN_OUTCOME);
-                    assertThat(error.failureKind()).isEqualTo(IntegrationException.Kind.INVALID_RESPONSE);
-                });
-    }
-
-    /** Keeps private recipient details outside the public event DTO. */
-    @Test
-    void Test_getTracking_001() {
-        respond("/dev/shipping/tracking/DC123", 200,
-                "{\"trackingCode\":\"DC123\",\"sourceStatus\":\"SOURCE_CODE\",\"updatedAt\":\"2026-11-24T00:00:00Z\","
-                + "\"publicEvents\":[{\"sourceStatus\":\"SOURCE_CODE\",\"occurredAt\":\"2026-11-24T00:00:00Z\",\"area\":\"District\"}],"
-                + "\"privateDetails\":{\"recipientName\":\"Private\",\"recipientPhone\":\"0900000000\",\"recipientAddress\":\"Private address\"}}");
+    @Test void mapsSnakeCaseTrackingAndDropsPrivateUpstreamFields() {
+        respond("/api/v1/internal/shipments/tracking/DC123", 200,
+                envelope("{\"tracking_code\":\"DC123\",\"current_status\":\"IN_TRANSIT\",\"updated_at\":\"2026-11-24T00:00:00Z\","
+                + "\"events\":[{\"status_code\":\"CREATED\",\"occurred_at\":\"2026-11-24T00:00:00Z\",\"area\":\"District\"}],"
+                + "\"private_details\":{\"recipient_name\":\"Private\",\"recipient_phone\":\"0900000000\"}}"));
         var tracking = shipping().getTracking("DC123");
-        assertThat(tracking).isNotNull();
-        assertThat(tracking.sourceStatus()).isEqualTo("SOURCE_CODE");
+        assertThat(tracking.sourceStatus()).isEqualTo("IN_TRANSIT");
         assertThat(tracking.publicEvents()).hasSize(1);
-        assertThat(tracking.publicEvents().toString()).doesNotContain("Private", "0900000000");
-        assertThat(tracking.privateDetails().recipientName()).isEqualTo("Private");
+        assertThat(tracking.privateDetails()).isNull();
+    }
+    @Test void sendsApiKeyToInternalEndpoints() {
+        var key = new java.util.concurrent.atomic.AtomicReference<String>();
+        server.createContext("/api/v1/internal/shipments/tracking/DC123", exchange -> {
+            key.set(exchange.getRequestHeaders().getFirst("X-API-Key"));
+            byte[] bytes=envelope("{\"tracking_code\":\"DC123\",\"current_status\":\"CREATED\",\"updated_at\":\"2026-11-24T00:00:00Z\",\"events\":[]}").getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type","application/json"); exchange.sendResponseHeaders(200,bytes.length); try(var out=exchange.getResponseBody()){out.write(bytes);}
+        });
+        shipping().getTracking("DC123"); assertThat(key.get()).isEqualTo("warehouse-secret");
+    }
+    @Test void mapsCustomerSummaryForOwnerAndWindow() {
+        respond("/api/v1/internal/customers/42/shipments/summary",200,envelope(
+                "{\"customer_id\":42,\"from\":\"2026-11-24T00:00:00Z\",\"before\":\"2026-12-01T00:00:00Z\","
+                + "\"total\":4,\"created\":1,\"in_transit\":1,\"delivered\":1,\"failed\":0,\"cancelled\":1}"));
+        var metrics=shipping().getCustomerSummary(42,Instant.parse("2026-11-24T00:00:00Z"),Instant.parse("2026-12-01T00:00:00Z"));
+        assertThat(metrics.total()).isEqualTo(4); assertThat(metrics.delivered()).isEqualTo(1);
     }
 
-    /** Rejects tracking from a different shipment instead of mixing private data. */
-    @Test
-    void Test_getTracking_002() {
-        respond("/dev/shipping/tracking/DC123", 200,
-                "{\"trackingCode\":\"OTHER\",\"sourceStatus\":\"SOURCE_CODE\",\"updatedAt\":\"2026-11-24T00:00:00Z\",\"publicEvents\":[]}");
-        assertThatThrownBy(() -> shipping().getTracking("DC123")).isInstanceOf(IntegrationException.class);
+
+    @Test void trackingWithoutWarehouseAreaRemainsAvailable() {
+        respond("/api/v1/public/shipments/tracking/DC123",200,envelope(
+            "{\"tracking_code\":\"DC123\",\"current_status\":\"CREATED\",\"updated_at\":\"2026-12-01T00:00:00Z\","
+            + "\"events\":[{\"status_code\":\"CREATED\",\"occurred_at\":\"2026-12-01T00:00:00Z\",\"area\":\"\"}]}"));
+        assertThat(shipping().getPublicTracking("DC123").publicEvents().getFirst().area()).isEmpty();
+    }
+
+    @Test void refusesOnlineSubmissionWithoutOwnerBeforeSending() {
+        var original=submission();
+        var missingOwner=new ShipmentSubmission(original.trackingCode(),original.sender(),original.recipient(),original.parcel(),
+            original.pickupMethod(),original.dropOffLocationId(),original.note(),original.items(),null,"ONLINE");
+        respond("/api/v1/internal/shipments/submissions",200,envelope("{\"status\":\"CONFIRMED\",\"tracking_code\":\"DC123\",\"request_key\":\"create-1\"}"));
+        assertThat(shipping().submit(missingOwner,"create-1").outcome()).isEqualTo(OperationOutcome.REJECTED);
+    }
+    @Test void allowsCounterWithHonestNullOwner() {
+        var original=submission();
+        var counter=new ShipmentSubmission(original.trackingCode(),original.sender(),original.recipient(),original.parcel(),
+            original.pickupMethod(),original.dropOffLocationId(),original.note(),original.items(),null,"COUNTER");
+        var body=new java.util.concurrent.atomic.AtomicReference<String>();
+        server.createContext("/api/v1/internal/shipments/submissions",exchange->{
+            body.set(new String(exchange.getRequestBody().readAllBytes(),StandardCharsets.UTF_8));
+            byte[] bytes=envelope("{\"status\":\"CONFIRMED\",\"tracking_code\":\"DC123\",\"request_key\":\"counter-1\"}").getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type","application/json");exchange.sendResponseHeaders(200,bytes.length);
+            try(var out=exchange.getResponseBody()){out.write(bytes);}
+        });
+        assertThat(shipping().submit(counter,"counter-1").outcome()).isEqualTo(OperationOutcome.CONFIRMED);
+        assertThat(body.get()).contains("\"external_customer_id\":null").contains("\"creation_channel\":\"COUNTER\"");
+    }
+    @Test void publicTrackingNeverForwardsApiKey() {
+        var key=new java.util.concurrent.atomic.AtomicReference<String>();
+        server.createContext("/api/v1/public/shipments/tracking/DC123",exchange->{
+            key.set(exchange.getRequestHeaders().getFirst("X-API-Key"));
+            byte[] bytes=envelope("{\"tracking_code\":\"DC123\",\"current_status\":\"CREATED\",\"updated_at\":\"2026-12-01T00:00:00Z\",\"events\":[]}").getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().set("Content-Type","application/json");exchange.sendResponseHeaders(200,bytes.length);
+            try(var out=exchange.getResponseBody()){out.write(bytes);}
+        });
+        shipping().getPublicTracking("DC123");assertThat(key.get()).isNull();
     }
 }

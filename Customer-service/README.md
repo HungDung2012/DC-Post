@@ -2,6 +2,7 @@
 
 Phân hệ Customer của hệ thống quản lý vận đơn Microservices. Đặc tả:
 [PROJECT_SPEC.md](PROJECT_SPEC.md),
+[GPS Customer: cấu hình và chạy thử](docs/customer-gps-tracking.md),
 [thiết kế](docs/superpowers/specs/2026-11-24-customer-service-design.md),
 [kế hoạch](docs/superpowers/plans/2026-11-24-customer-service-implementation.md).
 
@@ -29,8 +30,10 @@ Task 17 chuẩn hóa [Customer API và error contract](docs/customer-api.md): ph
 dùng `items`, validation dùng `fieldErrors`, Problem Details có correlation ID.
 Swagger tại `/swagger-ui/index.html` có năm nhóm auth/customer/internal/public/payments;
 chỉ công bố endpoint Customer đã triển khai.
-Task 10 đã có Interface/HTTP Adapter và mock
-server độc lập; giao thức mô phỏng chưa phải API Contract Go chính thức.
+Tích hợp ngày 06/12/2026 đã nối các API Warehouse Go thật, gồm tạo/đối soát/hủy,
+bưu cục, tracking và thống kê; xem [hợp đồng và cước nội bộ](docs/warehouse-bridge-and-local-pricing.md).
+Cước mặc định 20.000 VND/kg đầu và 5.000 VND/kg tăng thêm làm tròn lên,
+lưu trong `shipments.shipping_fee` có sẵn, không thêm bảng.
 Xem [bằng chứng checkpoint](docs/verification/2026-11-24-identity-checkpoint.md)
 và [cách gọi API xác thực](docs/references/customer-auth-api.md).
 Checkpoint mới nhất: [Hủy vận đơn an toàn](docs/verification/2026-11-29-cancellation-checkpoint.md).
@@ -101,8 +104,10 @@ và khởi động lại Vite (build lại nếu chạy preview). Vite không t�
 Chỉ đặt cấu hình công khai trong biến `VITE_*`.
 
 Checklist nghiệm thu: [kiểm thử Frontend thủ công](test/frontend/manual/customer-frontend-checklist.md).
-Bưu cục/DROP_OFF, public tracking và chỉ số Shipping chờ source/contract bên liên quan;
-giao diện hiển thị chưa khả dụng. Chưa triển khai worker tự hoàn tiền hoặc cổng thanh toán mới.
+Bưu cục/DROP_OFF, public tracking và chỉ số Shipping đã nối Warehouse;
+cần cấu hình URL/API key đúng và chạy hai backend để kiểm thử trình duyệt.
+Trạng thái vận đơn tự làm mới mỗi 15 giây khi đang xử lý; dashboard cập nhật mỗi phút.
+Chưa triển khai worker tự hoàn tiền hoặc cổng thanh toán mới.
 
 Frontend: http://localhost:5173. Backend: http://localhost:18080 (SERVER_PORT trong .env).
 Database development: `localhost:3306/customer_dev`.
@@ -153,5 +158,5 @@ source ứng dụng. Build/install lại Backend trước khi chạy module test
 không cần MySQL hoặc Docker. Test database chạy riêng với MySQL cục bộ,
 database `customer_test`, cấu hình bằng TEST_DB_URL/TEST_DB_USERNAME/TEST_DB_PASSWORD.
 
-Không cài framework kiểm thử Frontend. Giao diện được kiểm tra bằng typecheck/build
-và checklist thủ công trong các giai đoạn triển khai tương ứng.
+Frontend dùng `npm.cmd --prefix client test` cho kiểm thử schema, payload và lịch
+làm mới bằng Node test runner; kết hợp typecheck/build và checklist trình duyệt.

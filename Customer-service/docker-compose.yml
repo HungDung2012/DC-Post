@@ -27,6 +27,11 @@ services:
       DB_USERNAME: ${MYSQL_USER}
       DB_PASSWORD: ${MYSQL_PASSWORD}
       SERVER_PORT: 8080
+      WAREHOUSE_BASE_URL: ${WAREHOUSE_BASE_URL:-http://host.docker.internal:8082}
+      SHIPPING_BASE_URL: ${SHIPPING_BASE_URL:-http://host.docker.internal:8082}
+      WAREHOUSE_API_KEY: ${WAREHOUSE_API_KEY:-}
+      ADMIN_GPS_BASE_URL: ${ADMIN_GPS_BASE_URL:-http://host.docker.internal:8080}
+      ADMIN_GPS_API_KEY: ${ADMIN_GPS_API_KEY:-}
     depends_on:
       mysql:
         condition: service_healthy

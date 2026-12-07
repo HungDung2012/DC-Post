@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -18,7 +19,65 @@ type uc01Shipments struct {
 	events   []domain.ShipmentTrackingEvent
 }
 
-var uc01ShipmentCodes = []string{"", "CREATED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERED", "RETURNED"}
+type publicTrackingStore struct {
+	ShipmentStore
+	tracking map[string]domain.PublicShipmentTracking
+}
+
+func (r publicTrackingStore) GetPublicTracking(_ context.Context, code string) (domain.PublicShipmentTracking, error) {
+	tracking, ok := r.tracking[code]
+	if !ok {
+		return domain.PublicShipmentTracking{}, apperror.ErrResourceNotFound
+	}
+	return tracking, nil
+}
+
+func TestGetPublicTracking(t *testing.T) {
+	deliveredAt := time.Date(2026, 12, 4, 9, 0, 0, 0, time.UTC)
+	createdAt := deliveredAt.Add(-time.Hour)
+	for _, code := range []string{"ORDER-123", "CUSTOMER-PARCEL-123"} {
+		t.Run(code, func(t *testing.T) {
+			store := publicTrackingStore{tracking: map[string]domain.PublicShipmentTracking{
+				code: {
+					TrackingCode: code, CurrentStatus: "DELIVERED", CurrentStatusName: "Delivered",
+					UpdatedAt: deliveredAt, DeliveredAt: &deliveredAt,
+					CurrentWarehouse: &domain.PublicWarehouseLocation{Name: "Central Office", Address: "10 Central Street"},
+					Events: []domain.PublicTrackingEvent{
+						{StatusCode: "DELIVERED", StatusName: "Delivered", OccurredAt: deliveredAt},
+						{StatusCode: "CREATED", StatusName: "Created", OccurredAt: createdAt,
+							Warehouse: &domain.PublicWarehouseLocation{Name: "Dispatch Office", Address: "20 Dispatch Road"}},
+					},
+				},
+			}}
+			uc := NewShipmentUsecase(store, nil, nil, nil, nil)
+			got, err := uc.GetPublicTracking(t.Context(), " "+code+" ")
+			want := dto.PublicShipmentTrackingResponse{
+				TrackingCode: code, CurrentStatus: "DELIVERED", CurrentStatusName: "Delivered",
+				UpdatedAt: deliveredAt, DeliveredAt: &deliveredAt,
+				CurrentWarehouse: &dto.PublicWarehouseLocation{WarehouseName: "Central Office", Address: "10 Central Street"},
+				Events: []dto.PublicTrackingEventResponse{
+					{StatusCode: "DELIVERED", StatusName: "Delivered", OccurredAt: deliveredAt},
+					{StatusCode: "CREATED", StatusName: "Created", Area: "Dispatch Office, 20 Dispatch Road", OccurredAt: createdAt},
+				},
+			}
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("got %+v, %v, want %+v", got, err, want)
+			}
+		})
+	}
+}
+
+func TestGetPublicTrackingRejectsBlankAndUnknownCodes(t *testing.T) {
+	uc := NewShipmentUsecase(publicTrackingStore{}, nil, nil, nil, nil)
+	if _, err := uc.GetPublicTracking(t.Context(), " \t"); !errors.Is(err, apperror.ErrInvalidRequest) {
+		t.Fatalf("blank tracking code: %v", err)
+	}
+	if _, err := uc.GetPublicTracking(t.Context(), "unknown"); !errors.Is(err, apperror.ErrResourceNotFound) {
+		t.Fatalf("unknown tracking code: %v", err)
+	}
+}
+
+var uc01ShipmentCodes = []string{"", "CREATED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERED", "RETURNED", "DELIVERY_FAILED", "CANCELLED"}
 
 func (r *uc01Shipments) Create(_ context.Context, s *domain.Shipment) error {
 	s.ID = 70
@@ -141,4 +200,40 @@ func TestScanTrackingEvent_ReturnedRestoresStockAtScanWarehouse(t *testing.T) {
 
 func (r *uc01Shipments) GetByID(ctx context.Context, id int) (*domain.Shipment, error) {
 	return r.GetByOrderID(ctx, id)
+}
+
+type destinationStaffStock struct {
+	*uc01Stock
+	warehouseIDs []int
+}
+
+func (r *destinationStaffStock) HasStaff(_ context.Context, warehouseID, _ int) (bool, error) {
+	r.warehouseIDs = append(r.warehouseIDs, warehouseID)
+	return warehouseID == 5, nil
+}
+
+func TestOrderScanWithoutWarehouseKeepsDestinationAndStaffAccess(t *testing.T) {
+	orders, payments, stock, shipments, tx := setupUC01()
+	uc := NewShipmentUsecase(shipments, orders, payments, stock, tx)
+	if _, err := uc.CreateShipment(t.Context(), uc01Admin, dto.CreateShipmentReq{OrderID: 42}); err != nil {
+		t.Fatal(err)
+	}
+	destination := 5
+	if _, err := uc.ScanTrackingEvent(t.Context(), uc01Admin, 70, dto.ScanTrackingEventReq{StatusCode: "IN_TRANSIT", WarehouseID: &destination}); err != nil {
+		t.Fatal(err)
+	}
+	staffStock := &destinationStaffStock{uc01Stock: stock}
+	uc = NewShipmentUsecase(shipments, orders, payments, staffStock, tx)
+	for _, status := range []string{"OUT_FOR_DELIVERY", "DELIVERED"} {
+		event, err := uc.ScanTrackingEvent(t.Context(), uc01Staff, 70, dto.ScanTrackingEventReq{StatusCode: status})
+		if err != nil {
+			t.Fatalf("destination staff %s: %v (authorized warehouses %v)", status, err, staffStock.warehouseIDs)
+		}
+		if event.WarehouseID == nil || *event.WarehouseID != destination || shipments.shipment.CurrentWarehouseID == nil || *shipments.shipment.CurrentWarehouseID != destination {
+			t.Fatalf("%s lost destination: event=%+v shipment=%+v", status, event, shipments.shipment)
+		}
+	}
+	if !reflect.DeepEqual(staffStock.warehouseIDs, []int{5, 5}) {
+		t.Fatalf("authorization moved to origin: %v", staffStock.warehouseIDs)
+	}
 }

@@ -1,6 +1,9 @@
 # HỆ THỐNG QUẢN LÝ VẬN ĐƠN
 ### SHIPMENT MANAGEMENT & REAL-TIME DELIVERY TRACKING
 
+GPS persistence, reconnect recovery, retry behavior and per-instance Kafka setup:
+[GPS delivery and recovery](docs/gps-recovery.md).
+
 Hệ thống quản lý vận đơn và theo dõi quá trình giao hàng theo thời gian thực, được xây dựng nhằm hỗ trợ quản trị tài khoản, quản lý nhân viên vận chuyển, theo dõi trạng thái giao hàng và giám sát vị trí Shipper thông qua công nghệ GPS và Apache Kafka.
 
 Hệ thống được thiết kế theo mô hình Client – Server, gồm hai phân hệ chính: **Admin** và **Shipper**. Dữ liệu GPS được truyền qua Kafka, xử lý bởi Backend Go, lưu trữ trong PostgreSQL và cập nhật trực tiếp lên bản đồ quản trị thông qua WebSocket.

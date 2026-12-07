@@ -6,8 +6,9 @@
 ## 1. Quy Ước Chung (API Conventions)
 
 * **Base URL:** `/api/v1`
+* **Pagination:** list endpoints default to `page=1`, `limit=20`; `limit` must be between `1` and `100`. Requests above `100`, negative values, and overflowing offsets return HTTP `400` (`ERR_INVALID_REQUEST`). A query value of `0` uses the default.
 * **Định dạng dữ liệu:** `application/json; charset=utf-8`
-* **Xác thực (Authentication):** Sử dụng JWT Bearer Token trên HTTP Header:
+* **Xác thực (Authentication):** Các API nghiệp vụ sử dụng JWT Bearer Token. Nhóm `/public` truy cập trực tiếp. Nhóm `/internal` dùng `X-API-Key` theo mục 5.
   ```http
   Authorization: Bearer <access_token>
   ```
@@ -280,9 +281,12 @@
 ### 2.9. Quét mã cập nhật hành trình Vận đơn & Xem Lịch sử Giao hàng
 * **`POST /api/v1/shipments/:shipment_id/tracking-events`** (`STAFF`, `ADMIN`):
   - Ghi nhận kiện hàng di chuyển giữa các kho hoặc kết thúc giao hàng.
-  - **Đồng bộ tự động:**
+  - Chấp nhận `IN_TRANSIT`, `OUT_FOR_DELIVERY`, `DELIVERED`, `DELIVERY_FAILED` và `RETURNED`. Vận đơn đã `CANCELLED` trả `422 ERR_INVALID_STATUS_TRANSITION`.
+  - `warehouse_id` bắt buộc khi ghi nhận `RETURNED` và khi quét lần đầu cho kiện chưa có kho hiện tại. Với `CUSTOMER_PARCEL`, thao tác chỉ ghi nhận hành trình và trạng thái vận đơn. Nhân viên `STAFF` phải được phân công tại kho nhận lần quét.
+  - **Đồng bộ tự động cho vận đơn `ORDER`:**
     - Nếu `status_code == "DELIVERED"`: cập nhật `shipments.delivered_at = NOW()`, tự động chuyển `orders.status = DELIVERED` (ghi `order_status_history`), và nếu đơn `COD` thì cập nhật `payments.payment_status = 'PAID'`, `paid_at = NOW()`.
     - Nếu `status_code == "RETURNED"`: tự động chuyển `orders.status = RETURNED` (ghi `order_status_history`), cộng hoàn tồn kho tại `warehouse_id` (`quantity += qty`) và ghi `inventory_transactions` (`RETURN`, gắn `shipment_id`).
+    - `DELIVERY_FAILED` ghi nhận thất bại giao hàng. Hoàn tồn kho được xử lý khi ghi nhận `RETURNED`.
   - Request Body:
     ```json
     {
@@ -540,3 +544,74 @@
 | `422` | `ERR_INVALID_STATUS_TRANSITION` | Chuyển trạng thái đơn hàng hoặc hủy đơn hàng trái với quy tắc State Machine. |
 | `422` | `ERR_BELOW_RESERVED_STOCK` | Số lượng kiểm kê thực tế (`actual_quantity`) nhỏ hơn số lượng đang giữ chỗ (`reserved_quantity`). |
 | `500` | `ERR_INTERNAL_SERVER` | Lỗi hệ thống hoặc lỗi kết nối PostgreSQL. |
+
+---
+
+## 5. API tích hợp Customer-service
+
+Các endpoint dưới đây dùng cấu trúc `success`, `message` và `data` theo mục 1. Mã vận đơn được truyền qua `tracking_code`.
+
+### 5.1. API công khai
+
+| Phương thức và endpoint | Dữ liệu trong `data` khi thành công |
+| --- | --- |
+| `GET /api/v1/public/warehouses/drop-off` | Danh sách kho có `is_drop_off = true`. Mỗi phần tử gồm `warehouse_id`, `warehouse_name` và `address`. |
+| `GET /api/v1/public/shipments/tracking/:tracking_code` | `tracking_code`, `current_status`, `current_status_name`, `updated_at`, `delivered_at`, `current_warehouse` và `events`. |
+
+Cả hai endpoint trả `200 OK` và truy cập trực tiếp. API tracking trả `404 ERR_RESOURCE_NOT_FOUND` nếu mã vận đơn không tồn tại. `current_warehouse` chứa `warehouse_name` và `address` hoặc có giá trị `null`. Mỗi sự kiện có `status_code`, `status_name`, `area` và `occurred_at`, theo thứ tự mới nhất trước.
+
+### 5.2. API nội bộ
+
+Customer-service gửi `X-API-Key` khớp với `INTERNAL_API_KEY` của API Go. Nếu thiếu khóa, khóa sai hoặc dịch vụ chưa được cấu hình khóa, API trả `401 ERR_UNAUTHORIZED`. Hai endpoint `POST` cần `Idempotency-Key` có tối đa 128 ký tự. Mã vận đơn và khóa phải dùng được trong một đoạn đường dẫn URL. Dữ liệu không hợp lệ trả `400 ERR_INVALID_REQUEST`.
+
+| Phương thức và endpoint | Kết quả |
+| --- | --- |
+| `POST /api/v1/internal/shipments/submissions` | `200 OK`, `data.status = CONFIRMED` khi đã tiếp nhận kiện. Gửi lại cùng khóa với cùng nội dung nhận lại kết quả đã lưu. Đổi nội dung với cùng khóa hoặc dùng khóa khác với mã vận đơn đã tồn tại trả `409 ERR_DUPLICATE_CODE`. |
+| `GET /api/v1/internal/shipments/submissions/:tracking_code` | `200 OK`, `data.status = FOUND` hoặc `NOT_FOUND`. Kết quả `FOUND` có thêm `shipment_id`, `current_status` và `updated_at`. |
+| `POST /api/v1/internal/shipments/submissions/:tracking_code/cancel` | `200 OK`, `data.status = CONFIRMED` nếu kiện chuyển từ `CREATED` sang `CANCELLED`. Kiện không tồn tại hoặc đã rời `CREATED` trả `REJECTED`. Cùng mã vận đơn và khóa hủy cho cùng nội dung trả lại kết quả đã lưu. Đổi nội dung cho cùng mã vận đơn và khóa hủy trả `409 ERR_DUPLICATE_CODE`. |
+| `GET /api/v1/internal/shipments/submissions/:tracking_code/cancellations/:request_key` | `200 OK`, `data.status = CONFIRMED`, `REJECTED` hoặc `NOT_FOUND`. `request_key` là giá trị `Idempotency-Key` đã gửi khi yêu cầu hủy. |
+| `GET /api/v1/internal/shipments/tracking/:tracking_code` | Private tracking: existing public fields plus `source_type`, nullable `external_customer_id` (int64), nullable `shipper_user_id` (positive int32). Owner and shipper IDs are present only for `CUSTOMER_PARCEL`. `Cache-Control: no-store`; never expose through the public route. |
+| `PUT /api/v1/internal/shipments/submissions/:tracking_code/shipper` | Trusted Admin assignment bridge, existing `X-API-Key` authentication. Required JSON `{ "shipper_user_id": 7 }`; positive int32 Admin **user ID**, validated active by Admin before this write. Returns private tracking above. Missing/invalid ID: 400; missing tracking code: 404; `ORDER`, `DELIVERED`, `RETURNED`, `CANCELLED`: 409. Assignment locks the existing shipment, supports safe same-ID replay and reassignment, changes no status/events/inventory, creates no tables. `ORDER` retains local-user namespace/validation. |
+| `GET /api/v1/internal/customers/:customer_id/shipments/summary?from=...&before=...` | `200 OK`, thống kê theo khách hàng và khoảng thời gian tạo vận đơn. |
+
+Ví dụ JSON gửi kiện `CUSTOMER_PARCEL`
+
+```json
+{
+  "tracking_code": "CP-42",
+  "external_customer_id": 123,
+  "creation_channel": "ONLINE",
+  "pickup_method": "DROP_OFF",
+  "drop_off_warehouse_id": 3,
+  "sender_name": "Nguyễn Văn A",
+  "sender_phone": "0900000001",
+  "sender_address": "12 Nguyễn Huệ",
+  "recipient_name": "Trần Thị B",
+  "recipient_phone": "0900000002",
+  "recipient_address": "34 Lê Lợi",
+  "weight_kg": 1.25,
+  "length_cm": 30,
+  "width_cm": 20,
+  "height_cm": 10,
+  "note": "Hàng dễ vỡ",
+  "items": [{"name": "Ly", "quantity": 2}]
+}
+```
+
+`creation_channel` accepts `ONLINE` or `COUNTER`; omission defaults to `ONLINE`. `external_customer_id` must be a positive 64-bit integer for `ONLINE`. For `COUNTER`, an absent/null/zero customer ID is stored as SQL NULL; a negative ID or invalid channel is rejected. No customer identity is invented for anonymous counter parcels. These submissions require the existing internal API key; an authenticated Customer cannot own or read an anonymous parcel through Customer routes. Default/explicit `ONLINE` use the same idempotency hash as legacy submissions; changing to `COUNTER` with the same key conflicts. `DROP_OFF` requires an eligible `drop_off_warehouse_id`; `HOME_PICKUP` omits it or sends null. Weight, dimensions, note, and the JSON object array `items` remain optional.
+
+Yêu cầu hủy có thể bỏ trống body hoặc gửi JSON như `{"reason":"Khách yêu cầu hủy"}`. Khi gửi hoặc hủy kiện, `data` có `status`, `tracking_code` và `request_key`. Với yêu cầu hủy bị từ chối, `reason` có giá trị `PARCEL_NOT_FOUND` hoặc `SHIPMENT_NOT_CREATED`.
+
+### 5.3. Nhóm trạng thái thống kê
+
+`customer_id` là số nguyên dương 64 bit. Hai tham số RFC3339 `from` và `before` đều tùy chọn. `from` bao gồm mốc bắt đầu, còn `before` loại trừ mốc kết thúc. Khi truyền cả hai, `from` phải nhỏ hơn `before`. Mã hóa dấu `+` trong độ lệch múi giờ thành `%2B` trong URL.
+
+| Trường trong `data` | Trạng thái được đếm |
+| --- | --- |
+| `created` | `CREATED` |
+| `in_transit` | `IN_TRANSIT`, `OUT_FOR_DELIVERY` |
+| `delivered` | `DELIVERED` |
+| `failed` | `DELIVERY_FAILED`, `RETURNED` |
+| `cancelled` | `CANCELLED` |
+
+Phản hồi còn có `customer_id`, `from`, `before`, `total` và `counts_by_status`. `from` và `before` có giá trị `null` khi bị bỏ qua. `total` là tổng số vận đơn trong khoảng lọc và `counts_by_status` đếm theo từng mã trạng thái có dữ liệu.

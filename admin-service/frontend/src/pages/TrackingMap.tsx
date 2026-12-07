@@ -4,6 +4,8 @@ import { EnvironmentOutlined, ReloadOutlined, WifiOutlined, DisconnectOutlined }
 import { MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet'
 import * as L from 'leaflet'
 import api from '../api/client'
+import { mergeLocations } from './gps'
+import ParcelAssignment from './ParcelAssignment'
 
 type TrackingLocation = {
   shipper_user_id: number
@@ -66,17 +68,7 @@ export default function TrackingMap() {
     try {
       const response = await api.get('/admin/tracking/locations')
       const snapshot = (response.data.data || []) as TrackingLocation[]
-      setLocations(current => {
-        const merged = new Map<number, TrackingLocation>()
-        for (const item of snapshot) merged.set(item.shipper_user_id, item)
-        for (const item of current) {
-          const previous = merged.get(item.shipper_user_id)
-          if (!previous || new Date(item.received_at).getTime() > new Date(previous.received_at).getTime()) {
-            merged.set(item.shipper_user_id, item)
-          }
-        }
-        return Array.from(merged.values()).sort((a, b) => new Date(b.received_at).getTime() - new Date(a.received_at).getTime())
-      })
+      setLocations(current => mergeLocations(current, snapshot))
       setError('')
     } catch (requestError: any) {
       setError(requestError.response?.data?.message || 'Không tải được vị trí Shipper')
@@ -98,14 +90,22 @@ export default function TrackingMap() {
         const apiBase = String(api.defaults.baseURL || '').replace(/\/$/, '')
         const wsBase = apiBase.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:')
         socket = new WebSocket(`${wsBase}/admin/tracking/ws?ticket=${encodeURIComponent(response.data.ticket)}`)
-        socket.onopen = () => { if (!disposed) setSocketState('connected') }
+        socket.onopen = () => {
+          if (disposed) return
+          setSocketState('connected')
+        }
         socket.onmessage = event => {
           try {
-            const location = JSON.parse(event.data) as TrackingLocation & { user_id?: number }
+            const location = JSON.parse(event.data) as TrackingLocation & { user_id?: number; event?: string }
+            if (location.event === 'tracking.ready') {
+              // Start recovery after the server has registered this socket.
+              void loadLocations(true)
+              return
+            }
             const id = location.shipper_user_id || location.user_id
             if (!id) return
             const normalized = { ...location, shipper_user_id: id }
-            setLocations(current => [normalized, ...current.filter(item => item.shipper_user_id !== id)])
+            setLocations(current => mergeLocations(current, [normalized]))
           } catch { /* Ignore malformed WebSocket messages. */ }
         }
         socket.onerror = () => { if (!disposed) setSocketState('disconnected') }
@@ -134,6 +134,7 @@ export default function TrackingMap() {
   const center: [number, number] = locations.length ? [locations[0].latitude, locations[0].longitude] : [21.0285, 105.8542]
 
   return <div className="page-stack">
+    <ParcelAssignment />
     <div className="page-heading tracking-page-heading">
       <div>
         <Typography.Title level={2}>Theo dõi vận đơn theo thời gian thực</Typography.Title>

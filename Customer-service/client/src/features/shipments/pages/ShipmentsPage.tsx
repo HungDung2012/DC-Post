@@ -82,6 +82,8 @@ export function ShipmentsPage() {
     queryKey: ["shipments", account?.id, filters],
     queryFn: ({ signal }) => listShipments(filters, signal),
     enabled: Boolean(account) && !invalid,
+    refetchInterval: 30000,
+    refetchIntervalInBackground: false,
   });
   function update(key: string, value: string) {
     setParams((previous) => {

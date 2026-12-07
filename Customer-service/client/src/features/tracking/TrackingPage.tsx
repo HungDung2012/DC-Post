@@ -1,52 +1,97 @@
 import { useParams } from "react-router-dom";
-import { useState } from "react";
-import { ArrowRight, PackageCheck, Search } from "lucide-react";
+import { useId, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import axios from "axios";
+import { ArrowRight, PackageCheck } from "lucide-react";
 import { PublicFooter, PublicHeader } from "@/components/public-site-chrome";
+import { StatusBadge } from "@/components/shared/StatusBadge";
+import { dateTime, errorMessage } from "@/lib/format";
+import { publicTrackingRefreshInterval } from "@/features/shipments/workflow";
+import { getPublicTracking } from "./api";
 
 export function TrackingForm({ initialCode = "" }: { initialCode?: string }) {
   const [code, setCode] = useState(initialCode);
-  const [submitted, setSubmitted] = useState(false);
+  const [submitted, setSubmitted] = useState(initialCode.trim());
+  const inputId = useId();
+  const tracking = useQuery({
+    queryKey: ["public-tracking", submitted],
+    queryFn: ({ signal }) => getPublicTracking(submitted, signal),
+    enabled: Boolean(submitted),
+    retry: false,
+    refetchInterval: query => publicTrackingRefreshInterval(
+      query.state.data?.sourceStatus,
+      axios.isAxiosError(query.state.error) ? query.state.error.response?.status : undefined,
+    ),
+    refetchIntervalInBackground: false,
+  });
   return (
     <div className="tracking-card tracking-card--section">
       <form
         className="tracking-form"
         onSubmit={(e) => {
           e.preventDefault();
-          setSubmitted(true);
+          if (code.trim()) {
+            if (submitted === code.trim()) void tracking.refetch();
+            else setSubmitted(code.trim());
+          }
         }}
       >
-        <label className="tracking-label" htmlFor="tracking-code">
+        <label className="tracking-label" htmlFor={inputId}>
           Tra cứu vận đơn
         </label>
         <div className="tracking-controls">
           <div className="tracking-input-wrap">
             <PackageCheck size={19} />
             <input
-              id="tracking-code"
+              id={inputId}
               value={code}
               onChange={(e) => {
                 setCode(e.target.value);
-                setSubmitted(false);
+                setSubmitted("");
               }}
               placeholder="Nhập mã vận đơn của bạn"
               required
+              maxLength={100}
             />
           </div>
           <button
             className="button button-primary tracking-submit"
             type="submit"
+            disabled={Boolean(submitted) && tracking.isFetching}
           >
             Tra cứu <ArrowRight size={17} />
           </button>
         </div>
-        <p className="tracking-hint">Tra cứu công khai hiện chưa khả dụng.</p>
-        {submitted && (
-          <p className="auth-notice" role="status">
-            Chưa thể tra cứu vận đơn công khai. Bạn có thể đăng nhập để xem vận
-            đơn của mình.
-          </p>
-        )}
+        <p className="tracking-hint">Tự cập nhật mỗi 15 giây khi vận đơn chưa kết thúc.</p>
       </form>
+      {submitted && tracking.isPending && <p role="status">Đang tra cứu vận đơn…</p>}
+      {submitted && tracking.error && (
+        <p className="auth-notice" role="alert">
+          {axios.isAxiosError(tracking.error) && tracking.error.response?.status === 404
+            ? "Chưa tìm thấy mã vận đơn này. Vui lòng kiểm tra mã hoặc thử lại sau khi đơn được tiếp nhận."
+            : errorMessage(tracking.error)}
+        </p>
+      )}
+      {submitted && tracking.data && (
+        <section className="public-tracking-result" aria-label="Hành trình vận đơn">
+          <h2>Vận đơn {tracking.data.trackingCode}</h2>
+          <StatusBadge value={tracking.data.sourceStatus} />
+          <p>Cập nhật: {dateTime(tracking.data.updatedAt)}</p>
+          {tracking.data.publicEvents.length === 0 ? (
+            <p>Vận đơn đã được tiếp nhận, chưa có mốc vận chuyển tiếp theo.</p>
+          ) : (
+            <ol className="public-tracking-events">
+              {tracking.data.publicEvents.map((event, index) => (
+                <li key={`${event.occurredAt}-${event.sourceStatus}-${index}`}>
+                  <StatusBadge value={event.sourceStatus} />
+                  <time dateTime={event.occurredAt}>{dateTime(event.occurredAt)}</time>
+                  {event.area && <span>{event.area}</span>}
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      )}
     </div>
   );
 }
@@ -68,20 +113,6 @@ export function TrackingPage() {
             <p>Tra cứu hành trình bằng mã vận đơn.</p>
           </div>
           <TrackingForm key={trackingCode} initialCode={trackingCode} />
-        </div>
-      </section>
-      <section className="tracking-page-results">
-        <div className="container">
-          <div className="tracking-empty">
-            <span className="tracking-empty-icon">
-              <Search />
-            </span>
-            <h2>Tra cứu công khai chưa khả dụng</h2>
-            <p>
-              Dịch vụ đang chờ kết nối. Vui lòng đăng nhập để quản lý vận đơn
-              của bạn.
-            </p>
-          </div>
         </div>
       </section>
       <PublicFooter />

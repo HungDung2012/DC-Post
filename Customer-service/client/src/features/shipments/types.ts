@@ -1,5 +1,20 @@
 ﻿export type Decimal = number | string;
 export type PaymentMethod = "CASH" | "VNPAY";
+export type GpsAvailability =
+  | "AVAILABLE" | "STALE" | "NOT_SYNCED" | "NOT_ASSIGNED"
+  | "NOT_IN_TRANSIT" | "NO_LOCATION" | "COMPLETED" | "UNAVAILABLE";
+export interface GpsLocation {
+  latitude: number;
+  longitude: number;
+  accuracyM: number | null;
+  recordedAt: string;
+  receivedAt: string;
+}
+export interface ShipmentGps {
+  availability: GpsAvailability;
+  sourceStatus: string | null;
+  location: GpsLocation | null;
+}
 export type PickupMethod = "HOME_PICKUP" | "DROP_OFF";
 export type CancellationStatus =
   | "NONE"

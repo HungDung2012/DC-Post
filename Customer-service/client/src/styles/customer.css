@@ -324,3 +324,9 @@ textarea:focus-visible {
     transition: none !important;
   }
 }
+.public-tracking-result { margin-top: 24px; border-top: 1px solid #e2e8f0; padding-top: 18px; color: #334155; }
+.public-tracking-result h2 { margin: 0 0 12px; overflow-wrap: anywhere; font-size: 18px; }
+.public-tracking-result > p { color: #64748b; font-size: 13px; }
+.public-tracking-events { display: grid; gap: 14px; margin: 18px 0 0; padding-left: 22px; }
+.public-tracking-events li { padding-left: 6px; }
+.public-tracking-events time, .public-tracking-events li > span:last-child { display: block; margin-top: 5px; color: #64748b; font-size: 12px; }
