@@ -26,8 +26,12 @@ func (s integrationShipmentService) GetPublicTracking(_ context.Context, code st
 	return dto.PublicShipmentTrackingResponse{TrackingCode: code, CurrentStatus: "IN_TRANSIT"}, nil
 }
 
-func (s integrationShipmentService) GetInternalTracking(_ context.Context, code string) (dto.PublicShipmentTrackingResponse, error) {
-	return dto.PublicShipmentTrackingResponse{TrackingCode: code, CurrentStatus: "DELIVERED"}, nil
+func (s integrationShipmentService) GetInternalTracking(_ context.Context, code string) (dto.InternalShipmentTrackingResponse, error) {
+	return dto.InternalShipmentTrackingResponse{PublicShipmentTrackingResponse: dto.PublicShipmentTrackingResponse{TrackingCode: code, CurrentStatus: "DELIVERED"}}, nil
+}
+
+func (s integrationShipmentService) AssignCustomerParcelShipper(_ context.Context, code string, req dto.AssignCustomerParcelShipperReq) (dto.InternalShipmentTrackingResponse, error) {
+	return dto.InternalShipmentTrackingResponse{PublicShipmentTrackingResponse: dto.PublicShipmentTrackingResponse{TrackingCode: code}, SourceType: "CUSTOMER_PARCEL", ShipperUserID: &req.ShipperUserID}, nil
 }
 
 func (s integrationShipmentService) SubmitCustomerParcel(_ context.Context, key string, req dto.CustomerParcelSubmitReq) (dto.CustomerParcelOperationResp, error) {
@@ -75,6 +79,9 @@ func TestCustomerIntegrationRoutes(t *testing.T) {
 		{"POST", "/internal/shipments/submissions/CP-42/cancel", `{"reason":"customer request"}`, 200, `"status":"REJECTED"`},
 		{"GET", "/internal/shipments/submissions/CP-42/cancellations/request-1", "", 200, `"request_key":"request-1"`},
 		{"GET", "/internal/shipments/tracking/CP-42", "", 200, `"current_status":"DELIVERED"`},
+		{"PUT", "/internal/shipments/submissions/CP-42/shipper", `{"shipper_user_id":7}`, 200, `"shipper_user_id":7`},
+		{"PUT", "/internal/shipments/submissions/CP-42/shipper", `null`, 400, `"code":"ERR_INVALID_REQUEST"`},
+		{"PUT", "/internal/shipments/submissions/CP-42/shipper", `{"shipper_user_id":1.5}`, 400, `"code":"ERR_INVALID_REQUEST"`},
 		{"GET", "/internal/customers/9000000000/shipments/summary?from=2026-12-04T07:00:00%2B07:00&before=2026-12-05T00:00:00Z", "", 200, `"failed":2`},
 		{"GET", "/internal/customers/0/shipments/summary", "", 400, `"code":"ERR_INVALID_REQUEST"`},
 		{"GET", "/shipments/tracking/CP-42", "", 401, `"code":"ERR_UNAUTHORIZED"`},
@@ -106,6 +113,41 @@ func TestCustomerIntegrationRoutes(t *testing.T) {
 }
 
 type emptyCancellationService struct{ handler.ShipmentService }
+
+type counterSubmissionService struct {
+	handler.ShipmentService
+	calls   int
+	request dto.CustomerParcelSubmitReq
+}
+
+func (s *counterSubmissionService) SubmitCustomerParcel(_ context.Context, key string, req dto.CustomerParcelSubmitReq) (dto.CustomerParcelOperationResp, error) {
+	s.calls++
+	s.request = req
+	return dto.CustomerParcelOperationResp{Status: "CONFIRMED", TrackingCode: req.TrackingCode, RequestKey: key}, nil
+}
+
+func TestCounterSubmissionRequiresInternalKeyAndBindsHonestIdentity(t *testing.T) {
+	service := &counterSubmissionService{}
+	router := NewRouter("jwt-test-secret", "test-key", handler.NewProductHandler(nil), handler.NewWarehouseHandler(nil),
+		handler.NewOrderHandler(nil), handler.NewShipmentHandler(service))
+	for _, test := range []struct {
+		key  string
+		want int
+	}{{"", 401}, {"wrong-key", 401}, {"test-key", 200}} {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/internal/shipments/submissions", strings.NewReader(`{"tracking_code":"COUNTER-42","creation_channel":"COUNTER","external_customer_id":null}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-API-Key", test.key)
+		req.Header.Set("Idempotency-Key", "counter-1")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != test.want {
+			t.Fatalf("key=%q: %d %s", test.key, rec.Code, rec.Body)
+		}
+	}
+	if service.calls != 1 || service.request.CreationChannel != "COUNTER" || service.request.ExternalCustomerID != 0 {
+		t.Fatalf("internal authorization or identity binding changed: %+v", service)
+	}
+}
 
 func (emptyCancellationService) CancelCustomerParcel(_ context.Context, code, key string, req dto.CustomerParcelCancelReq) (dto.CustomerParcelOperationResp, error) {
 	return dto.CustomerParcelOperationResp{Status: "CONFIRMED", TrackingCode: code, RequestKey: key, Reason: req.Reason}, nil

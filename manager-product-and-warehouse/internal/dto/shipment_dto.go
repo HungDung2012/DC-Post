@@ -5,6 +5,17 @@ import (
 	"time"
 )
 
+// InternalShipmentTrackingResponse must never be used by the public route.
+type InternalShipmentTrackingResponse struct {
+	PublicShipmentTrackingResponse
+	SourceType         string `json:"source_type"`
+	ExternalCustomerID *int64 `json:"external_customer_id"`
+	ShipperUserID      *int   `json:"shipper_user_id"`
+}
+type AssignCustomerParcelShipperReq struct {
+	ShipperUserID int `json:"shipper_user_id"`
+}
+
 type CreateShipmentReq struct {
 	OrderID   int  `json:"order_id"`
 	ShipperID *int `json:"shipper_id"`
@@ -68,6 +79,7 @@ type PublicTrackingEventResponse struct {
 type CustomerParcelSubmitReq struct {
 	TrackingCode       string            `json:"tracking_code"`
 	ExternalCustomerID int64             `json:"external_customer_id"`
+	CreationChannel    string            `json:"creation_channel,omitempty"`
 	PickupMethod       string            `json:"pickup_method"`
 	DropOffWarehouseID *int              `json:"drop_off_warehouse_id"`
 	SenderName         string            `json:"sender_name"`

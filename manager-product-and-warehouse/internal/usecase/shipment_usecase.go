@@ -208,10 +208,7 @@ func (uc *ShipmentUsecase) ScanTrackingEvent(ctx context.Context, actor Actor, i
 		if err != nil {
 			return err
 		}
-		eventWarehouse := req.WarehouseID
-		if order == nil {
-			eventWarehouse = &scanWarehouse
-		}
+		eventWarehouse := &scanWarehouse
 		event := domain.ShipmentTrackingEvent{ShipmentID: id, StatusID: status.ID, WarehouseID: eventWarehouse, FromWarehouseID: req.FromWarehouseID, ScannedBy: actor.UserID}
 		if err := uc.shipments.CreateTrackingEvent(ctx, &event); err != nil {
 			return err

@@ -31,6 +31,7 @@ func NewRouter(secret, internalAPIKey string, products *handler.ProductHandler, 
 	internal.POST("/shipments/submissions/:tracking_code/cancel", shipments.CancelCustomerParcel)
 	internal.GET("/shipments/submissions/:tracking_code/cancellations/:request_key", shipments.LookupCancellation)
 	internal.GET("/shipments/tracking/:tracking_code", shipments.GetInternalTracking)
+	internal.PUT("/shipments/submissions/:tracking_code/shipper", shipments.AssignCustomerParcelShipper)
 	internal.GET("/customers/:customer_id/shipments/summary", shipments.GetCustomerShipmentSummary)
 
 	api := router.Group("/api/v1", middleware.JWTAuth(secret))

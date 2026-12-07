@@ -21,12 +21,24 @@ func (uc *ShipmentUsecase) SubmitCustomerParcel(ctx context.Context, key string,
 	if !validParcelTrackingCode(req.TrackingCode) || !validParcelKey(key) {
 		return dto.CustomerParcelOperationResp{}, apperror.ErrInvalidRequest
 	}
+	if req.CreationChannel == "" {
+		req.CreationChannel = "ONLINE"
+	}
+	if (req.CreationChannel != "ONLINE" && req.CreationChannel != "COUNTER") || req.ExternalCustomerID < 0 ||
+		(req.CreationChannel == "ONLINE" && req.ExternalCustomerID == 0) {
+		return dto.CustomerParcelOperationResp{}, apperror.ErrInvalidRequest
+	}
 	items, err := normalizeParcelItems(req.Items)
 	if err != nil {
 		return dto.CustomerParcelOperationResp{}, err
 	}
 	req.Items = items
-	hash, err := parcelPayloadHash(req)
+	hashRequest := req
+	if hashRequest.CreationChannel == "ONLINE" {
+		// Preserve hashes recorded before the optional channel field existed.
+		hashRequest.CreationChannel = ""
+	}
+	hash, err := parcelPayloadHash(hashRequest)
 	if err != nil {
 		return dto.CustomerParcelOperationResp{}, apperror.ErrInvalidRequest
 	}
@@ -62,8 +74,11 @@ func (uc *ShipmentUsecase) SubmitCustomerParcel(ctx context.Context, key string,
 		}
 		shipment := domain.Shipment{
 			TrackingCode: req.TrackingCode, SourceType: domain.ShipmentSourceCustomerParcel,
-			ExternalCustomerID: &req.ExternalCustomerID, PickupMethod: req.PickupMethod,
+			PickupMethod:       req.PickupMethod,
 			DropOffWarehouseID: req.DropOffWarehouseID, CurrentWarehouseID: req.DropOffWarehouseID, StatusID: status.ID,
+		}
+		if req.ExternalCustomerID > 0 {
+			shipment.ExternalCustomerID = &req.ExternalCustomerID
 		}
 		if err := uc.shipments.Create(ctx, &shipment); err != nil {
 			return err
@@ -95,7 +110,7 @@ func (uc *ShipmentUsecase) SubmitCustomerParcel(ctx context.Context, key string,
 }
 
 func (uc *ShipmentUsecase) validateParcelSubmission(ctx context.Context, req dto.CustomerParcelSubmitReq) error {
-	if req.ExternalCustomerID <= 0 || !validParcelContact(req.SenderName, 255) ||
+	if !validParcelContact(req.SenderName, 255) ||
 		!validParcelContact(req.RecipientName, 255) ||
 		!validParcelContact(req.SenderPhone, 50) || !validParcelContact(req.RecipientPhone, 50) ||
 		!validParcelText(req.SenderAddress) || strings.TrimSpace(req.SenderAddress) == "" ||
@@ -243,8 +258,67 @@ func (uc *ShipmentUsecase) LookupCancellation(ctx context.Context, code, key str
 	return dto.CancellationLookupResp(parcelOperationResponse(*record)), nil
 }
 
-func (uc *ShipmentUsecase) GetInternalTracking(ctx context.Context, code string) (dto.PublicShipmentTrackingResponse, error) {
-	return uc.GetPublicTracking(ctx, code)
+func (uc *ShipmentUsecase) GetInternalTracking(ctx context.Context, code string) (dto.InternalShipmentTrackingResponse, error) {
+	var result dto.InternalShipmentTrackingResponse
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return result, apperror.ErrInvalidRequest
+	}
+	err := uc.tx.WithTransaction(ctx, func(ctx context.Context) error {
+		shipment, err := uc.shipments.GetByTrackingCodeForUpdate(ctx, code)
+		if err != nil {
+			return err
+		}
+		result, err = uc.internalTracking(ctx, shipment)
+		return err
+	})
+	return result, err
+}
+
+func (uc *ShipmentUsecase) internalTracking(ctx context.Context, shipment *domain.Shipment) (dto.InternalShipmentTrackingResponse, error) {
+	public, err := uc.GetPublicTracking(ctx, shipment.TrackingCode)
+	result := dto.InternalShipmentTrackingResponse{PublicShipmentTrackingResponse: public, SourceType: shipment.SourceType}
+	if shipment.SourceType == domain.ShipmentSourceCustomerParcel {
+		result.ExternalCustomerID = shipment.ExternalCustomerID
+		result.ShipperUserID = shipment.ShipperID
+	}
+	return result, err
+}
+
+// The authenticated Admin bridge validates the foreign active shipper identity.
+// CUSTOMER_PARCEL shipper IDs belong to Admin; ORDER keeps its local user checks.
+func (uc *ShipmentUsecase) AssignCustomerParcelShipper(ctx context.Context, code string, req dto.AssignCustomerParcelShipperReq) (dto.InternalShipmentTrackingResponse, error) {
+	var result dto.InternalShipmentTrackingResponse
+	code = strings.TrimSpace(code)
+	if code == "" || !validID(req.ShipperUserID) {
+		return result, apperror.ErrInvalidRequest
+	}
+	err := uc.tx.WithTransaction(ctx, func(ctx context.Context) error {
+		shipment, err := uc.shipments.GetByTrackingCodeForUpdate(ctx, code)
+		if err != nil {
+			return err
+		}
+		if shipment.SourceType != domain.ShipmentSourceCustomerParcel {
+			return apperror.ErrInvalidStatusTransition
+		}
+		status, err := uc.shipments.GetStatusByID(ctx, shipment.StatusID)
+		if err != nil {
+			return err
+		}
+		switch status.Code {
+		case "DELIVERED", "RETURNED", "CANCELLED":
+			return apperror.ErrInvalidStatusTransition
+		}
+		if shipment.ShipperID == nil || *shipment.ShipperID != req.ShipperUserID {
+			shipment.ShipperID = &req.ShipperUserID
+			if err := uc.shipments.Update(ctx, shipment); err != nil {
+				return err
+			}
+		}
+		result, err = uc.internalTracking(ctx, shipment)
+		return err
+	})
+	return result, err
 }
 
 func parcelOperationResponse(record domain.ShipmentIdempotencyRecord) dto.CustomerParcelOperationResp {

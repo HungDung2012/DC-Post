@@ -201,3 +201,39 @@ func TestScanTrackingEvent_ReturnedRestoresStockAtScanWarehouse(t *testing.T) {
 func (r *uc01Shipments) GetByID(ctx context.Context, id int) (*domain.Shipment, error) {
 	return r.GetByOrderID(ctx, id)
 }
+
+type destinationStaffStock struct {
+	*uc01Stock
+	warehouseIDs []int
+}
+
+func (r *destinationStaffStock) HasStaff(_ context.Context, warehouseID, _ int) (bool, error) {
+	r.warehouseIDs = append(r.warehouseIDs, warehouseID)
+	return warehouseID == 5, nil
+}
+
+func TestOrderScanWithoutWarehouseKeepsDestinationAndStaffAccess(t *testing.T) {
+	orders, payments, stock, shipments, tx := setupUC01()
+	uc := NewShipmentUsecase(shipments, orders, payments, stock, tx)
+	if _, err := uc.CreateShipment(t.Context(), uc01Admin, dto.CreateShipmentReq{OrderID: 42}); err != nil {
+		t.Fatal(err)
+	}
+	destination := 5
+	if _, err := uc.ScanTrackingEvent(t.Context(), uc01Admin, 70, dto.ScanTrackingEventReq{StatusCode: "IN_TRANSIT", WarehouseID: &destination}); err != nil {
+		t.Fatal(err)
+	}
+	staffStock := &destinationStaffStock{uc01Stock: stock}
+	uc = NewShipmentUsecase(shipments, orders, payments, staffStock, tx)
+	for _, status := range []string{"OUT_FOR_DELIVERY", "DELIVERED"} {
+		event, err := uc.ScanTrackingEvent(t.Context(), uc01Staff, 70, dto.ScanTrackingEventReq{StatusCode: status})
+		if err != nil {
+			t.Fatalf("destination staff %s: %v (authorized warehouses %v)", status, err, staffStock.warehouseIDs)
+		}
+		if event.WarehouseID == nil || *event.WarehouseID != destination || shipments.shipment.CurrentWarehouseID == nil || *shipments.shipment.CurrentWarehouseID != destination {
+			t.Fatalf("%s lost destination: event=%+v shipment=%+v", status, event, shipments.shipment)
+		}
+	}
+	if !reflect.DeepEqual(staffStock.warehouseIDs, []int{5, 5}) {
+		t.Fatalf("authorization moved to origin: %v", staffStock.warehouseIDs)
+	}
+}

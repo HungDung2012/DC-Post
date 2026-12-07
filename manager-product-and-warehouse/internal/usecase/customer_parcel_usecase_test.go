@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -70,6 +71,74 @@ func parcelRequest() dto.CustomerParcelSubmitReq {
 		SenderName: "Sender", SenderPhone: "0123", SenderAddress: "First street",
 		RecipientName: "Recipient", RecipientPhone: "0456", RecipientAddress: "Second street",
 		WeightKg: 1.25,
+	}
+}
+
+func TestCounterParcelWithoutCustomerIdentity(t *testing.T) {
+	for _, identity := range []string{"", `,"external_customer_id":null`, `,"external_customer_id":0`} {
+		_, _, _, _, tx := setupUC01()
+		store := &parcelStore{}
+		uc := NewShipmentUsecase(store, nil, nil, nil, tx)
+		req := parcelRequest()
+		req.ExternalCustomerID = 0
+		if err := json.Unmarshal([]byte(`{"creation_channel":"COUNTER"`+identity+`}`), &req); err != nil {
+			t.Fatal(err)
+		}
+		result, err := uc.SubmitCustomerParcel(t.Context(), "counter-1", req)
+		if err != nil || result.Status != "CONFIRMED" || store.shipment.ExternalCustomerID != nil {
+			t.Fatalf("counter identity=%s result=%+v err=%v shipment=%+v", identity, result, err, store.shipment)
+		}
+		if _, err := uc.GetShipmentByTrackingCode(t.Context(), Actor{Role: RoleCustomer, UserID: 123}, req.TrackingCode); !errors.Is(err, apperror.ErrResourceNotFound) {
+			t.Fatalf("customer must not own anonymous counter parcel: %v", err)
+		}
+		if replay, err := uc.SubmitCustomerParcel(t.Context(), "counter-1", req); err != nil || replay != result || len(store.events) != 1 {
+			t.Fatalf("counter replay: %+v %v", replay, err)
+		}
+	}
+}
+
+func TestParcelCreationChannelIdentityValidation(t *testing.T) {
+	for _, test := range []struct {
+		channel    string
+		customerID int64
+	}{
+		{"", 0}, {"ONLINE", 0}, {"ONLINE", -1}, {"COUNTER", -1}, {"INVALID", 123}, {"online", 123},
+	} {
+		_, _, _, _, tx := setupUC01()
+		store := &parcelStore{}
+		uc := NewShipmentUsecase(store, nil, nil, nil, tx)
+		req := parcelRequest()
+		req.CreationChannel, req.ExternalCustomerID = test.channel, test.customerID
+		if _, err := uc.SubmitCustomerParcel(t.Context(), "invalid-1", req); !errors.Is(err, apperror.ErrInvalidRequest) || store.shipment.ID != 0 || len(store.records) != 0 {
+			t.Errorf("channel=%s customer=%d accepted: %v", test.channel, test.customerID, err)
+		}
+	}
+}
+
+func TestDefaultOnlineChannelPreservesLegacyIdempotencyHash(t *testing.T) {
+	_, _, _, _, tx := setupUC01()
+	store := &parcelStore{}
+	uc := NewShipmentUsecase(store, nil, nil, nil, tx)
+	req := parcelRequest()
+	req.Items = []json.RawMessage{}
+	first, err := uc.SubmitCustomerParcel(t.Context(), "online-1", req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacyHash, err := parcelPayloadHash(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record := store.records[[3]string{"SUBMIT", req.TrackingCode, "online-1"}]; record.PayloadHash != legacyHash {
+		t.Fatal("default channel changed legacy hash")
+	}
+	req.CreationChannel = "ONLINE"
+	if replay, err := uc.SubmitCustomerParcel(t.Context(), "online-1", req); err != nil || replay != first || len(store.events) != 1 {
+		t.Fatalf("explicit ONLINE replay: %+v %v", replay, err)
+	}
+	req.CreationChannel = "COUNTER"
+	if _, err := uc.SubmitCustomerParcel(t.Context(), "online-1", req); !errors.Is(err, apperror.ErrDuplicateCode) {
+		t.Fatalf("channel mutation must conflict: %v", err)
 	}
 }
 
@@ -257,10 +326,9 @@ func TestCustomerParcelRejectsReusingSubmitKeyForAnotherTrackingCode(t *testing.
 }
 
 func TestGetInternalTrackingUsesTheTrackingProjection(t *testing.T) {
-	store := publicTrackingStore{tracking: map[string]domain.PublicShipmentTracking{
-		"CP-42": {TrackingCode: "CP-42", CurrentStatus: "CREATED"},
-	}}
-	uc := NewShipmentUsecase(store, nil, nil, nil, nil)
+	_, _, _, _, tx := setupUC01()
+	store := &assignmentStore{parcelStore: parcelStore{uc01Shipments: uc01Shipments{shipment: domain.Shipment{ID: 1, TrackingCode: "CP-42", SourceType: domain.ShipmentSourceCustomerParcel, StatusID: 1}}}}
+	uc := NewShipmentUsecase(store, nil, nil, nil, tx)
 	got, err := uc.GetInternalTracking(t.Context(), "CP-42")
 	if err != nil || got.TrackingCode != "CP-42" || got.CurrentStatus != "CREATED" {
 		t.Fatalf("internal tracking: %+v, %v", got, err)
