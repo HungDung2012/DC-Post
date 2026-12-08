@@ -457,10 +457,6 @@ func UpdateShipper(c *gin.Context) {
 		bad(c, 404, "Không tìm thấy nhân viên vận chuyển")
 		return
 	}
-	if s.UserID == c.GetUint("user_id") && in.Status == "inactive" {
-		bad(c, 400, "Không thể tự khóa tài khoản đang đăng nhập")
-		return
-	}
 	if in.Status == "inactive" {
 		hasOpen, err := hasOpenShipperAssignments(db(), s.UserID)
 		if err != nil {
@@ -513,10 +509,6 @@ func UpdateShipperStatus(c *gin.Context) {
 		bad(c, 404, "Không tìm thấy nhân viên vận chuyển")
 		return
 	}
-	if s.UserID == c.GetUint("user_id") && in.Status == "inactive" {
-		bad(c, 400, "Không thể tự khóa tài khoản đang đăng nhập")
-		return
-	}
 	if in.Status == "inactive" {
 		hasOpen, err := hasOpenShipperAssignments(db(), s.UserID)
 		if err != nil {
@@ -536,8 +528,9 @@ func UpdateShipperStatus(c *gin.Context) {
 }
 
 // DeleteShipper removes a shipper from the active roster without breaking historical records.
-// Admin accounts retain their active account and Admin role. Other accounts with
-// history are disabled and preserved; unreferenced accounts can be hard-deleted.
+// If the user has no references in operational tables, the account and profile are hard-deleted.
+// If historical references exist, the profile is soft-deleted, the account is disabled,
+// and the Shipper role is removed while the user row remains for audit/history relations.
 func DeleteShipper(c *gin.Context) {
 	id, ok := parseID(c)
 	if !ok {
@@ -554,10 +547,6 @@ func DeleteShipper(c *gin.Context) {
 		var user models.User
 		if err := tx.Preload("Roles").First(&user, shipper.UserID).Error; err != nil {
 			return err
-		}
-		isAdmin := hasRole(roleNames(user.Roles), "Admin")
-		if user.UserID == c.GetUint("user_id") && !isAdmin {
-			return errors.New("Không thể tự khóa hoặc thu hồi quyền Admin của chính mình")
 		}
 
 		hasOpen, err := hasOpenShipperAssignments(tx, user.UserID)
@@ -599,7 +588,7 @@ func DeleteShipper(c *gin.Context) {
 			return err
 		}
 
-		if hasHistory || isAdmin {
+		if hasHistory {
 			// Preserve the user row for old shipments/tracking events, but remove
 			// personal shipper details before soft-deleting the profile.
 			if err := tx.Model(&shipper).Updates(map[string]interface{}{
@@ -616,7 +605,7 @@ func DeleteShipper(c *gin.Context) {
 			if err := tx.Model(&user).Association("Roles").Delete(&shipperRole); err != nil {
 				return err
 			}
-			if isAdmin {
+			if hasRole(roleNames(user.Roles), "Admin") {
 				message = "Đã xóa hồ sơ Shipper khỏi danh sách. Tài khoản Quản trị viên vẫn được giữ nguyên"
 			} else {
 				archivedEmail := "archived-shipper-" + strconv.FormatUint(uint64(user.UserID), 10) + "@deleted.invalid"

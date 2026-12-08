@@ -28,13 +28,6 @@ func env(key, fallback string) string {
 }
 
 func Connect() error {
-	return connectPostgres(func(dsn string) (*gorm.DB, error) { return gorm.Open(postgres.Open(dsn), &gorm.Config{}) })
-}
-
-func connectPostgres(open func(string) (*gorm.DB, error)) error {
-	if err := validateSchemaConfig(env("DB_SCHEMA_MODE", "standalone"), env("DB_NAME", "shipment_admin")); err != nil {
-		return err
-	}
 	host := env("DB_HOST", "localhost")
 	port, err := strconv.Atoi(env("DB_PORT", "5432"))
 	if err != nil || port < 1 || port > 65535 {
@@ -51,7 +44,7 @@ func connectPostgres(open func(string) (*gorm.DB, error)) error {
 	params.Set("sslmode", env("DB_SSLMODE", "disable"))
 	dsnURL.RawQuery = params.Encode()
 
-	db, err := open(dsnURL.String())
+	db, err := gorm.Open(postgres.Open(dsnURL.String()), &gorm.Config{})
 	if err != nil {
 		return fmt.Errorf("không thể khởi tạo kết nối PostgreSQL: %w", err)
 	}
@@ -71,13 +64,6 @@ func connectPostgres(open func(string) (*gorm.DB, error)) error {
 		_ = sqlDB.Close()
 		return fmt.Errorf("không thể kết nối PostgreSQL tại %s:%d: %w", host, port, err)
 	}
-	// Verify actual ownership before publishing the connection to any API path,
-	// even when migration or seed is skipped by an external startup workflow.
-	if err := withOwnedSchema(env("DB_SCHEMA_MODE", "standalone"), env("DB_NAME", "shipment_admin"),
-		func() (bool, error) { return warehouseSchemaPresentOn(db) }, func() error { return nil }); err != nil {
-		_ = sqlDB.Close()
-		return err
-	}
 
 	DB = db
 	return nil
@@ -87,10 +73,6 @@ func Migrate() error {
 	if DB == nil {
 		return errors.New("database chưa được kết nối")
 	}
-	return withOwnedSchema(env("DB_SCHEMA_MODE", "standalone"), env("DB_NAME", "shipment_admin"), warehouseSchemaPresent, migrateOwnedSchema)
-}
-
-func migrateOwnedSchema() error {
 	return DB.AutoMigrate(
 		&models.Role{}, &models.User{}, &models.Shop{}, &models.Shipper{},
 		&models.Warehouse{}, &models.WarehouseStaff{},
@@ -107,10 +89,7 @@ func Seed() error {
 	if DB == nil {
 		return errors.New("database chưa được kết nối")
 	}
-	return withOwnedSchema(env("DB_SCHEMA_MODE", "standalone"), env("DB_NAME", "shipment_admin"), warehouseSchemaPresent, seedOwnedSchema)
-}
 
-func seedOwnedSchema() error {
 	return DB.Transaction(func(tx *gorm.DB) error {
 		for _, name := range []string{"Admin", "Shipper"} {
 			var role models.Role

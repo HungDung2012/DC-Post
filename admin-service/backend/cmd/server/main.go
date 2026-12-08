@@ -2,14 +2,9 @@ package main
 
 import (
 	"context"
-	"errors"
 	"log"
-	"net/http"
 	"os"
-	"os/signal"
 	"strings"
-	"syscall"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
@@ -36,9 +31,7 @@ func main() {
 
 	// Kafka consumer runs in the background. The API can still start while Kafka is
 	// starting; GPS submissions return 503 until the broker becomes available.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	consumerDone := tracking.StartConsumer(ctx, database.DB)
+	tracking.StartConsumer(context.Background(), database.DB)
 
 	if os.Getenv("GIN_MODE") == "release" {
 		gin.SetMode(gin.ReleaseMode)
@@ -53,7 +46,6 @@ func main() {
 	})
 
 	api := router.Group("/api/v1")
-	api.GET("/internal/shipments/:code/location", handlers.CustomerShipmentLocation)
 	auth := api.Group("/auth")
 	{
 		auth.POST("/login", handlers.Login)
@@ -80,7 +72,6 @@ func main() {
 
 		admin.GET("/tracking/locations", handlers.ListTrackingLocations)
 		admin.POST("/tracking/ws-ticket", handlers.CreateTrackingWSTicket)
-		admin.PUT("/shipments/:code/shipper", handlers.AssignCustomerShipmentShipper)
 
 	}
 
@@ -99,30 +90,8 @@ func main() {
 
 	port := getEnv("APP_PORT", "8080")
 	log.Printf("API đang chạy tại http://localhost:%s (APP_HOST=%s)", port, getEnv("APP_HOST", "0.0.0.0"))
-	server := &http.Server{Addr: getEnv("APP_HOST", "0.0.0.0") + ":" + port, Handler: router, ReadHeaderTimeout: 5 * time.Second}
-	serverDone := make(chan error, 1)
-	go func() { serverDone <- server.ListenAndServe() }()
-	select {
-	case <-ctx.Done():
-	case err := <-serverDone:
-		if !errors.Is(err, http.ErrServerClosed) {
-			log.Printf("HTTP server stopped: %v", err)
-		}
-		stop()
-	}
-	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	tracking.DefaultHub.Close()
-	if err := server.Shutdown(shutdown); err != nil {
-		log.Printf("HTTP shutdown: %v", err)
-		_ = server.Close()
-	}
-	<-consumerDone
-	if err := tracking.CloseProducer(); err != nil {
-		log.Printf("Kafka writer close: %v", err)
-	}
-	if sqlDB, err := database.DB.DB(); err == nil {
-		_ = sqlDB.Close()
+	if err := router.Run(getEnv("APP_HOST", "0.0.0.0") + ":" + port); err != nil {
+		log.Fatal(err)
 	}
 }
 

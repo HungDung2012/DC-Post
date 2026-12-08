@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, Col, Row, Space, Statistic, Tag, Typography, message } from 'antd'
 import { EnvironmentOutlined, PlayCircleOutlined, StopOutlined, SendOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
 import api from '../api/client'
-import { createGPSGate } from './gps'
 
 type PositionInfo = {
   latitude: number
@@ -13,6 +12,16 @@ type PositionInfo = {
   timestamp: number
 }
 
+function distanceMeters(a: PositionInfo, b: PositionInfo) {
+  const rad = (v: number) => v * Math.PI / 180
+  const dLat = rad(b.latitude - a.latitude)
+  const dLon = rad(b.longitude - a.longitude)
+  const lat1 = rad(a.latitude)
+  const lat2 = rad(b.latitude)
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) ** 2
+  return 6371000 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h))
+}
+
 export default function ShipperLocation() {
   const [sharing, setSharing] = useState(false)
   const [position, setPosition] = useState<PositionInfo | null>(null)
@@ -20,7 +29,9 @@ export default function ShipperLocation() {
   const [sendState, setSendState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle')
   const [error, setError] = useState('')
   const watchId = useRef<number | null>(null)
-  const sendGate = useRef(createGPSGate())
+  const lastSentAt = useRef(0)
+  const lastSentPosition = useRef<PositionInfo | null>(null)
+  const inFlight = useRef(false)
 
   const stopSharing = () => {
     if (watchId.current !== null && navigator.geolocation) {
@@ -58,7 +69,13 @@ export default function ShipperLocation() {
       setPosition(current)
       setError('')
 
-      if (!sendGate.current.start(performance.now())) return
+      const now = Date.now()
+      const moved = lastSentPosition.current ? distanceMeters(lastSentPosition.current, current) : Number.POSITIVE_INFINITY
+      const due = !lastSentPosition.current || now - lastSentAt.current >= 5000 || moved >= 15
+      if (!due || inFlight.current) return
+
+      inFlight.current = true
+      lastSentAt.current = now
       setSendState('sending')
       try {
         await api.post('/shipper/location', {
@@ -69,13 +86,14 @@ export default function ShipperLocation() {
           heading_deg: current.heading,
           recorded_at: new Date(current.timestamp).toISOString()
         })
+        lastSentPosition.current = current
         setLastSent(new Date().toLocaleTimeString('vi-VN'))
         setSendState('sent')
       } catch (requestError: any) {
         setSendState('error')
         setError(requestError.response?.data?.message || 'Không gửi được GPS. Hãy kiểm tra Backend và Kafka.')
       } finally {
-        sendGate.current.finish()
+        inFlight.current = false
       }
     }, (geoError) => {
       const descriptions: Record<number, string> = {
@@ -102,6 +120,7 @@ export default function ShipperLocation() {
   return <div className="page-stack">
     <div className="page-heading">
       <div>
+        <span className="section-kicker">ĐỊNH VỊ NHÂN VIÊN</span>
         <Typography.Title level={2}>Chia sẻ vị trí GPS</Typography.Title>
         <Typography.Text type="secondary">Gửi vị trí laptop về hệ thống qua Kafka để Admin theo dõi trên bản đồ.</Typography.Text>
       </div>
