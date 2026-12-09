@@ -1,7 +1,6 @@
 package domain
 
 import (
-	"encoding/json"
 	"time"
 )
 
@@ -14,7 +13,6 @@ const (
 	ShipmentStatusDeliveryFailed = "DELIVERY_FAILED"
 	ShipmentStatusCancelled      = "CANCELLED"
 
-	ShipmentSourceOrder          = "ORDER"
 	ShipmentSourceCustomerParcel = "CUSTOMER_PARCEL"
 	PickupMethodHomePickup       = "HOME_PICKUP"
 	PickupMethodDropOff          = "DROP_OFF"
@@ -27,36 +25,14 @@ const (
 
 type Shipment struct {
 	ID                 int
-	OrderID            *int
 	TrackingCode       string
 	ShipperID          *int
 	StatusID           int
 	CurrentWarehouseID *int
-	CODAmount          int64
 	DeliveredAt        *time.Time
 	SourceType         string
-	ExternalCustomerID *int64
-	PickupMethod       string
-	DropOffWarehouseID *int
 	CreatedAt          time.Time
 	UpdatedAt          time.Time
-}
-
-type CustomerParcelDetail struct {
-	ShipmentID       int
-	SenderName       string
-	SenderPhone      string
-	SenderAddress    string
-	RecipientName    string
-	RecipientPhone   string
-	RecipientAddress string
-	WeightKg         float64
-	LengthCm         float64
-	WidthCm          float64
-	HeightCm         float64
-	Note             string
-	ItemsJSON        json.RawMessage
-	CreatedAt        time.Time
 }
 
 type ShipmentIdempotencyRecord struct {
@@ -70,13 +46,6 @@ type ShipmentIdempotencyRecord struct {
 	CreatedAt      time.Time
 }
 
-type ShipmentItem struct {
-	ID          int
-	ShipmentID  int
-	OrderItemID int
-	Quantity    int
-}
-
 type ShipmentStatus struct {
 	ID   int
 	Code string
@@ -84,13 +53,15 @@ type ShipmentStatus struct {
 }
 
 type ShipmentTrackingEvent struct {
-	ID              int
-	ShipmentID      int
-	StatusID        int
-	WarehouseID     *int
-	ScannedBy       int
-	FromWarehouseID *int
-	ScannedAt       time.Time
+	Note              string
+	AssignedShipperID *int
+	ID                int
+	ShipmentID        int
+	StatusID          int
+	WarehouseID       *int
+	ScannedBy         int
+	FromWarehouseID   *int
+	ScannedAt         time.Time
 }
 
 // PublicShipmentTracking is a read projection shared by both shipment sources.

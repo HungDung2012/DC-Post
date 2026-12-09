@@ -1,91 +1,96 @@
-# Project Context & Scope Guard (`manager-product-and-warehouse`)
+# Ngữ cảnh dự án và giới hạn phạm vi
 
-> **Tài liệu giữ Context gốc & Rào chắn phạm vi (Scope Guard)** dựa trên sơ đồ thiết kế Visual Paradigm (`D:\doan2026\vsparadim\image.jpg\`) và kiến trúc 3 microservice của nhóm **DC-Post**.
-> Mọi AI Agent (Antigravity, Codex, subagent) **BẮT BUỘC** đọc file này trước khi thiết kế, lên kế hoạch hoặc viết code.
+## Quyết định hiện hành — 07/12/2026
 
----
+Người dùng đã xác nhận các điều sau, thay thế thiết kế cũ sao chép dữ liệu vào
+Admin/Warehouse và luồng bán sản phẩm theo SKU:
 
-## 1. Quy Tắc Từ Chối (Mandatory Rejection Protocol)
+1. Customer là nguồn dữ liệu đơn gửi duy nhất. **Giữ nguyên DB/schema Customer**,
+   được phép thêm API nội bộ có xác thực; API khách hàng hiện có được giữ.
+2. Warehouse tiếp nhận đơn gửi Customer và xử lý vận đơn. **Bỏ chức năng bán sản
+   phẩm**, tính tiền hàng và giữ tồn theo đơn bán. Giữ danh mục, kho, tồn và
+   nhập/xuất/kiểm kê thủ công.
+3. Admin giữ tài khoản/role nhân sự, hồ sơ shipper và GPS; lấy dữ liệu nghiệp vụ
+   qua API Warehouse. Warehouse gọi API Customer và Admin khi cần dữ liệu của
+   các service đó. Không đọc DB service khác hoặc giữ bảng sao chép để làm API.
+4. Khách vẫn xem được GPS trong tra cứu vận đơn. Admin giữ dữ liệu GPS; Customer
+   tiếp tục đọc thông qua cầu nối API được xác thực và kiểm tra quyền sở hữu.
 
-### Ngoại lệ đã được người dùng chấp thuận ngày 07/12/2026 — Phiếu gửi hàng
+Việc sửa Customer API nội bộ, Admin và cấu hình tích hợp là ngoại lệ **đã được
+người dùng cho phép** trong lần refactor này đối với giới hạn thư mục trước đó.
+Không hỏi lại các quyết định đã chốt. Các tính năng khác vẫn tuân thủ giới hạn
+phạm vi bên dưới.
 
-Cho phép sửa `Customer-service/` để hiển thị phiếu sau khi tạo vận đơn và mở lại từ chi tiết vận đơn; có người gửi/nhận, địa chỉ, hàng hóa, phí vận chuyển, mã vận đơn và QR chứa đúng chuỗi mã vận đơn (không chứa URL). Cho phép xuất PDF tiếng Việt, tải về và mở để in; thêm thư viện PDF/QR, kiểm thử và tài liệu trong Customer. Dùng dữ liệu hiện có, không thêm hóa đơn thuế, COD, pricing, thanh toán, Auth hoặc migration. Tài liệu này ghi nhận ngoại lệ đã được người dùng xác nhận trực tiếp.
+## Hai module và các cầu nối được phép
 
-### Ngoại lệ đã được người dùng chấp thuận ngày 06/12/2026
+| Phần | Chức năng |
+| --- | --- |
+| `quanlydonhang` | Xem đơn gửi, tiếp nhận, phân công, trạng thái, quét hành trình, hủy/đối soát, idempotency |
+| `quanlykho` | Sản phẩm/danh mục, kho/bưu cục, phân quyền nhân sự kho, tồn và giao dịch tồn thủ công |
+| Cầu nối Customer | Gửi/đối soát/hủy đơn, đọc canonical list/detail/batch, tracking, thống kê khách, GPS |
+| Cầu nối Admin | Xác minh nhân sự, phân công và trạng thái shipper qua Warehouse, GPS và kiểm tra tham chiếu |
 
-Trong đợt sửa theo báo cáo `docs/reviews/2026-12-06-api-database-kafka-audit.md`, người dùng đã chỉ đạo trực tiếp sửa tích hợp Customer, Kafka/GPS, lỗi nghiệp vụ, database và quyền Admin. Được sửa `Customer-service/` và `admin-service/` để khắc phục các điểm đó, kèm test/config/tài liệu liên quan. Giữ nghiệp vụ và quyền sở hữu từng service; không xây thêm phân hệ Shipper/Auth/Shop hay thay quy tắc VNPay. Người dùng xác nhận chưa có Pricing service và yêu cầu tính cước đơn giản tại Customer: mặc định 20.000 VND cho kg đầu, thêm 5.000 VND cho mỗi kg tăng thêm làm tròn lên; lưu vào `shipments.shipping_fee` hiện có. Không tạo thêm bảng database. Không chạy migration, AutoMigrate hoặc thay đổi dữ liệu thật khi chưa có môi trường kiểm thử tách biệt. Ngoại lệ này chỉ áp dụng cho đợt sửa audit nêu trên.
+Không thêm hệ thống Shipper độc lập, quản lý shop/user mới, Auth mới, VNPay,
+pricing hoặc nghiệp vụ chưa được xác nhận. Yêu cầu vượt các module/cầu nối đã
+chốt phải được cảnh báo là ngoài phạm vi trước khi viết code.
 
-Người dùng tiếp tục yêu cầu bổ sung GPS tracking cho Customer, tận dụng vị trí đã lưu bởi Admin/Kafka. Phạm vi cầu nối này cho phép sửa Customer, Admin và Warehouse để: gán/reassign một Admin Shipper đang hoạt động cho CUSTOMER_PARCEL bằng `shipments.shipper_id` có sẵn; thêm API nội bộ tra cứu liên kết/GPS; hiển thị bản đồ trong chi tiết vận đơn của chủ đơn. Admin xác minh Shipper trước khi ghi liên kết qua API nội bộ Warehouse. Với CUSTOMER_PARCEL, `shipper_id` thuộc namespace `admin.users.user_id`; không suy ra tương đương với users Warehouse hay thay namespace ORDER cũ. Không tạo bảng/cột mới, không sao chép order/shipment sang Admin, không xây thêm luồng giao hàng/Auth, không công khai GPS qua API public. Chưa chạy service/migration/AutoMigrate trên DB thật.
+## Quyền sở hữu và schema đích
 
-Khi người dùng đưa ra bất kỳ yêu cầu nào:
-1. **Nằm ngoài phạm vi (OUT OF SCOPE)** bên dưới (ví dụ: làm chức năng Shipper, quản lý tài khoản/nhân viên/shop, cổng thanh toán VNPay, sửa code của `Customer-service` hoặc `admin-service`), HOẶC
-2. **Chưa được chốt contract / thừa chức năng** so với 2 module trong Visual Paradigm:
+- **Customer (7 bảng giữ nguyên):** `users`, `roles`, `user_roles`, `shipments`,
+  `shipment_items`, `payments`, `refunds`.
+- **Admin (5 bảng):** `staff_accounts`, `staff_roles`, `staff_account_roles`,
+  `shippers`, `shipper_locations`. Staff ID và Customer ID là hai miền khác nhau.
+- **Warehouse (9 bảng):** `products`, `warehouses`, `warehouse_staff`, `inventory`,
+  `inventory_transactions`, `shipment_operations`, `shipment_statuses`,
+  `shipment_tracking_events`, `shipment_idempotency_records`.
 
-**Agent PHẢI:**
-- **DỪNG NGAY (REJECT)** — KHÔNG tự ý viết code hay tạo migration.
-- **CẢNH BÁO RÕ RÀNG:** Nêu chính xác yêu cầu đó nằm ngoài context ở mục nào (thuộc `admin-service` hay `Customer-service` hay thừa so với Visual Paradigm).
-- **HỎI XÁC NHẬN:** Chỉ thực hiện nếu người dùng xác nhận rõ ràng muốn mở rộng phạm vi và cập nhật lại tài liệu này.
+Warehouse chỉ giữ mã vận đơn và state xử lý vật lý; không lưu Customer ID,
+sender/recipient, cargo/items, phí, thanh toán, phương thức lấy hàng hoặc thời
+điểm tạo đơn Customer. Response được ghép qua API trong bộ nhớ. Không có đơn bán
+SKU, ORDER shipment hay bảng tài chính cục bộ. Không tạo fake `order_id`.
 
----
+Schema đích không có FK/CHECK SQL; khóa chính, NOT NULL, UNIQUE cho mã nghiệp vụ
+và cặp tồn `(warehouse_id, product_id)` được giữ. Go usecase thực thi quy tắc
+nghiệp vụ/tham chiếu. Không gộp các DB thành một database nghiệp vụ dùng chung.
+Không sửa migration/entity/schema Customer.
 
-## 2. Phân Rã 3 Microservice Trong Nhóm DC-Post
+Các migration Warehouse cũ 000001–000005 là lịch sử đã phát hành, không mô tả
+schema hiện hành. Thay đổi forward ở 000006. Những ràng buộc AGENTS cũ về bảng
+`orders.warehouse_id`, `shipments.delivered_at` và `order_status_history.change_at`
+thuộc schema cũ; không tái tạo bảng đã bỏ chỉ để đáp ứng tên lịch sử.
 
-| Microservice | Nhánh / Thư mục | Công nghệ | Phạm vi sở hữu |
-| :--- | :--- | :--- | :--- |
-| **Order & Warehouse Service (CỦA BẠN)** | `feature/warehouse_staff`<br/>`manager-product-and-warehouse/` | Go (Gin, pgx) + PostgreSQL + React (UI kho) | **Chỉ 2 module theo Visual Paradigm:**<br/>1. `quanlydonhang` (Quản lý đơn hàng, vận đơn & tracking)<br/>2. `quanlykho` (Quản lý kho, sản phẩm, tồn kho, lịch sử ra/vào kho)<br/>+ Các API cầu nối tích hợp cho `Customer-service`. |
-| **Admin & Shipper Service** | `origin/feature/admin`<br/>`admin-service/` | Go (Gin, GORM) + PostgreSQL + React | Quản lý tài khoản (`users`, `roles`, `user_roles`), `shops`, **`shippers`**, và toàn bộ phân hệ **Nhân viên vận chuyển (`vanchuyendonhang`: `xacnhanlayhang`, `xacnhangiaohang`)**. |
-| **Customer Service** | `origin/feat/customer-service`<br/>`Customer-service/` | Java Spring Boot + MySQL + React | Cổng khách hàng (`dangnhapkhachhang`, `Đăng ký khách hàng`, `datdontructuyen`, `theodoivahuydon`), tính phí, thanh toán VNPay/Cash, dashboard khách hàng. |
+## Hợp đồng API và bảo mật
 
----
+Customer internal read bắt buộc `SHIPMENT_READ` bằng key riêng; key rỗng tắt
+quyền. Các API Warehouse nội bộ bắt buộc `X-API-Key`; Admin staff owner API có
+key riêng. Danh sách canonical toàn khách chỉ dành cho Admin/Staff. Không trả
+PII qua public/internal tracking không được cấp quyền tương ứng.
 
-## 3. Phạm Vi ĐƯỢC PHÉP Làm (IN SCOPE — Bám sát Visual Paradigm)
+Giữ hợp đồng Customer submission/cancel/tracking/summary và GPS hiện có. Bổ sung
+canonical composition và Admin shipper APIs theo
+[đặc tả hiện hành](./superpowers/specs/2026-12-07-service-data-ownership.md).
+Phân trang API Customer bắt đầu 0; Warehouse UI bắt đầu 1. Lỗi service nguồn phải
+được phản ánh, không giả thành danh sách trống hoặc dùng bản sao cũ.
 
-### 3.1. Module 1: `quanlydonhang` (`Quản lý đơn hàng.jpg`)
-- **Tác nhân:** `Nhân viên kho` (`STAFF`), `Admin` (`ADMIN`, kế thừa Nhân viên kho), và kết nối từ `Khách hàng` (`CUSTOMER` / `Customer-service`).
-- **Use Cases lõi:**
-  - `taodontaikho` (tạo đơn tại kho — kế thừa `taodonhang`, `<<Include>>` `thanhtoandonhang`)
-  - `timkiemdonhang` (`timtheomadonhang`, `loctheotrangthaidon`, `timtheoIDkhachhang`, `loctheokhoangngay`)
-  - `xemchitietdonhang`, `capnhatdonhang`, `xacnhanthanhtoan`
-  - `taovandonvaxuatkho` (`shipments`, `shipment_items`, `shipment_tracking_events`)
-  - `huydonhang` → `<<Extend>>` `xulyhoantien` (`duyetvahoantien`, `tuchoihoantien`)
+## Quy tắc triển khai và chuyển đổi
 
-### 3.2. Module 2: `quanlykho` (`uc quản lý kho.jpg`)
-- **Tác nhân:** `Nhân viên kho` (`STAFF`), `Admin` (`ADMIN`).
-- **Use Cases lõi:**
-  - Quản lý danh mục kho/bưu cục (`warehouses`, phân biệt `is_drop_off`) & phân công nhân viên kho (`warehouse_staff`)
-  - `themsanpham`, `suasanpham`, lọc theo kho / tìm theo tên & mã sản phẩm
-  - `nhapkho`, `xuatkho`, kiểm kê tồn kho (`inventory`)
-  - `xemlichsuravaokho` → `<<Include>>` `loclichsugiaodich` (`loctheoloaigiaodich`, `timtheomasanpham`, `timtheomavandon`, `loctheokhoangngay`)
+- Backend/frontend Warehouse nằm trong `manager-product-and-warehouse/`,
+  frontend ở `frontend/`. Ngoại lệ cross-service chỉ cho công việc đã chốt trên.
+- Docker `postgres`, `migrate`, `api`, `frontend` dùng `dc-post-net`; frontend
+  cổng `3000:80`, proxy `/api/` và `/health` tới `http://api:8082`.
+- Không chạy Maven cùng lúc với build/test Go hoặc frontend.
+- Áp dụng TDD và xác minh trước khi kết luận. `go test ./...` phải có output mới;
+  chạy thêm kiểm thử Customer/Admin/frontend tương ứng phần thay đổi.
+- Không chạy migration phá hủy vào DB người dùng. Backup, xuất dữ liệu và đối
+  soát bản ghi legacy trước. Migration phải dừng nếu còn lịch sử bán hàng/tài
+  chính hoặc snapshot chưa đối soát; không âm thầm xóa để đạt schema đích.
+- Admin kiểm tra tham chiếu rồi sửa nhân sự chưa phải transaction phân tán;
+  không tuyên bố tính nguyên tử giữa hai service. Tránh phân công đồng thời
+  trong lúc thu hồi nhân sự, theo hướng dẫn vận hành Admin.
 
-### 3.3. Cầu Nối Tích Hợp Đã Chốt Với `Customer-service` (Đợt tích hợp 04/12/2026)
-Nằm trọn trong 2 module trên để nối `datdontructuyen` & `theodoivahuydon` của `Khách hàng`:
-1. **Public Bưu cục nhận hàng (`quanlykho`):** `GET /api/v1/public/warehouses/drop-off` (không cần JWT, chỉ trả kho có `is_drop_off = true`: `warehouse_id`, `warehouse_name`, `address`).
-2. **Public Tra cứu vận đơn (`quanlydonhang`):** `GET /api/v1/public/shipments/tracking/:tracking_code` (không cần JWT, allowlist chặt: chỉ mã vận đơn, trạng thái, tên kho/khu vực, mốc thời gian; **CẤM lộ** `scanned_by`, `shipper_id`, `order_id`, `customer_id`, PII).
-3. **Internal Tiếp nhận / Đối soát / Hủy vận đơn khách tự khai báo (`quanlydonhang`):**
-   - Xác thực bằng `X-API-Key` (`INTERNAL_API_KEY`).
-   - Hỗ trợ `source_type = CUSTOMER_PARCEL` (`order_id IS NULL`, không trừ tồn kho `products`/`inventory`), dùng chung `tracking_code` do Customer sinh.
-   - `POST /api/v1/internal/shipments/submissions` (kèm `Idempotency-Key` chống gửi trùng sau timeout).
-   - `GET /api/v1/internal/shipments/submissions/:tracking_code` (`FOUND` / `NOT_FOUND`).
-   - `POST /api/v1/internal/shipments/submissions/:tracking_code/cancel` (kèm `Idempotency-Key`, chỉ cho hủy khi đang `CREATED` → `CANCELLED`, trả `CONFIRMED` / `REJECTED`).
-   - `GET /api/v1/internal/shipments/submissions/:tracking_code/cancellations/:request_key` (`CONFIRMED` / `REJECTED` / `NOT_FOUND`).
-   - `GET /api/v1/internal/shipments/tracking/:tracking_code` (cho Customer backend đọc tracking theo `X-API-Key`).
-   - Quét hành trình `POST /api/v1/shipments/:shipment_id/tracking-events` hỗ trợ cả `ORDER` và `CUSTOMER_PARCEL` + trạng thái `DELIVERY_FAILED`.
-4. **Internal Thống kê Dashboard khách hàng (`quanlydonhang`):**
-   - `GET /api/v1/internal/customers/:customer_id/shipments/summary?from=<RFC3339>&before=<RFC3339>`
-   - Quy ước gom nhóm trạng thái chuẩn:
-     - `created`: `CREATED`
-     - `in_transit`: `IN_TRANSIT`, `OUT_FOR_DELIVERY`
-     - `delivered`: `DELIVERED`
-     - `failed`: `DELIVERY_FAILED`, `RETURNED`
-     - `cancelled`: `CANCELLED`
+## Tài liệu bắt buộc
 
----
-
-## 4. Phạm Vi CẤM LÀM (OUT OF SCOPE — PHẢI REJECT NẾU ĐƯỢC YÊU CẦU)
-
-- **KHÔNG làm Shipper:** Không tạo bảng `shippers`, không thêm role `SHIPPER`, không làm `vanchuyendonhang`, `xacnhanlayhang`, `xacnhangiaohang`, `/shipper/*` (chỉ giữ cột `shipments.shipper_id INTEGER NULL` tham chiếu logic sang `users.user_id`).
-- **KHÔNG làm Auth / User / Shop:** Không tạo API đăng ký, đăng nhập, đổi mật khẩu, quản lý `users`/`roles`/`shops`/`quanlynhanvien`.
-- **KHÔNG làm VNPay / Pricing / Customer Portal:** Thuộc `Customer-service`.
-- **KHÔNG sửa file ngoài `manager-product-and-warehouse/`** (trừ khi user chỉ đạo trực tiếp).
-- **KHÔNG thêm `FOREIGN KEY` (`REFERENCES`) hoặc `CHECK` constraint** trong mọi file SQL migration.
-- **KHÔNG tự ý sửa Frontend kho (`manager-product-and-warehouse/frontend/`)** khi phạm vi đợt làm việc đã chốt chỉ là Backend Go.
+Đọc file này trước khi thiết kế hoặc sửa code. Sau đó dùng các tài liệu 01–07
+và [kế hoạch thực thi](./superpowers/plans/2026-12-07-service-data-ownership.md).
+[Báo cáo chuẩn hóa](./reviews/2026-12-07-database-normalization-audit.md) giải thích
+bảng nào bỏ, bảng nào giữ và lý do không gộp các bảng có nghiệp vụ riêng.

@@ -12,10 +12,14 @@ import (
 )
 
 type Config struct {
-	DBDSN          string
-	HTTPPort       string
-	JWTSecret      string
-	InternalAPIKey string
+	CustomerBaseURL    string
+	CustomerReadAPIKey string
+	AdminBaseURL       string
+	AdminAPIKey        string
+	DBDSN              string
+	HTTPPort           string
+	JWTSecret          string
+	InternalAPIKey     string
 }
 
 // Load reads settings from the environment and a local .env file, in that order.
@@ -33,9 +37,13 @@ func Load() (*Config, error) {
 	}
 
 	cfg := &Config{
-		DBDSN:          lookup("DB_DSN"),
-		JWTSecret:      lookup("JWT_SECRET"),
-		InternalAPIKey: lookup("INTERNAL_API_KEY"),
+		CustomerBaseURL:    lookup("CUSTOMER_BASE_URL"),
+		CustomerReadAPIKey: lookup("CUSTOMER_READ_API_KEY"),
+		AdminBaseURL:       lookup("ADMIN_BASE_URL"),
+		AdminAPIKey:        lookup("ADMIN_API_KEY"),
+		DBDSN:              lookup("DB_DSN"),
+		JWTSecret:          lookup("JWT_SECRET"),
+		InternalAPIKey:     lookup("INTERNAL_API_KEY"),
 	}
 	if strings.TrimSpace(cfg.DBDSN) == "" {
 		return nil, errors.New("DB_DSN is required")

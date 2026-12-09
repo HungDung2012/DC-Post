@@ -113,23 +113,17 @@ export function createApiClient(
     listInventoryTransactions: (query: DTO.InventoryTxFilter = {}) =>
       list<DTO.InventoryTransaction>('/inventory/transactions', query),
 
-    createOrder: (body: DTO.CreateOrderReq) => send<DTO.Order>('POST', '/orders', body),
-    listOrders: (query: DTO.OrderListQuery = {}) => list<DTO.OrderSummary>('/orders', query),
-    getOrderDetail: (id: number) => send<DTO.OrderDetailResponse>('GET', `/orders/${id}`),
-    updateOrderStatus: (id: number, body: DTO.UpdateOrderStatusReq) =>
-      send<DTO.OrderStatusChangeResponse>('PATCH', `/orders/${id}/status`, body),
-    getOrderStatusHistory: (id: number) => send<DTO.OrderStatusHistory[]>('GET', `/orders/${id}/status-history`),
-    cancelOrder: (id: number) => send<DTO.CancelOrderResponse>('POST', `/orders/${id}/cancel`),
-    confirmPayment: (id: number, body: DTO.ConfirmPaymentReq) =>
-      send<DTO.Payment>('POST', `/orders/${id}/payment/confirm`, body),
-    updateRefundStatus: (id: number, body: DTO.UpdateRefundStatusReq) =>
-      send<DTO.Refund>('PATCH', `/refunds/${id}/status`, body),
+    listCustomerParcels: (query: DTO.CustomerParcelQuery = {}) =>
+      send<DTO.CustomerParcelPage>('GET', '/customer-parcels' + queryString(query)),
+    getCustomerParcel: (trackingCode: string) =>
+      send<DTO.CustomerParcel>('GET', '/customer-parcels/' + encodeURIComponent(trackingCode)),
 
-    createShipment: (body: DTO.CreateShipmentReq) => send<DTO.Shipment>('POST', '/shipments', body),
     scanTrackingEvent: (id: number, body: DTO.ScanTrackingEventReq) =>
       send<DTO.ShipmentTrackingEvent>('POST', `/shipments/${id}/tracking-events`, body),
     getShipmentByTrackingCode: (code: string) =>
       send<DTO.ShipmentTrackingResponse>('GET', '/shipments/tracking/' + encodeURIComponent(code)),
+    getPublicShipmentByTrackingCode: (code: string) =>
+      send<DTO.PublicShipmentTrackingResponse>('GET', '/public/shipments/tracking/' + encodeURIComponent(code)),
   }
 }
 

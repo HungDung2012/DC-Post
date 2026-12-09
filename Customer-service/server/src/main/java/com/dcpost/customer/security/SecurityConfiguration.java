@@ -81,6 +81,8 @@ public class SecurityConfiguration {
                         .requestMatchers("/api/v1/auth/**", "/api/v1/public/**", "/api/v1/payments/vnpay/**").permitAll()
                         .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .requestMatchers("/api/v1/customer/**").hasRole("CUSTOMER")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/internal/shipments", "/api/v1/internal/shipments/by-tracking/*").hasAuthority("SHIPMENT_READ")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/internal/shipments/batch").hasAuthority("SHIPMENT_READ")
                         .requestMatchers(HttpMethod.POST, "/api/v1/internal/shipments").hasAuthority("COUNTER_SHIPMENT_CREATE")
                         .requestMatchers(HttpMethod.POST, "/api/v1/internal/shipments/*/cash-confirmations").hasAuthority("CASH_PAYMENT_CONFIRM")
                         .anyRequest().denyAll())

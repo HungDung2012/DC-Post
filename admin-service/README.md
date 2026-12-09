@@ -1,3 +1,10 @@
+> Ownership update (2026-12-07): Admin owns only staff identity, Shipper profiles,
+> and latest GPS. Canonical Customer parcels and Warehouse operations are read or
+> changed through authenticated HTTP APIs. See [the current ownership and upgrade
+> guide](backend/DATABASE_OWNERSHIP.md) before starting this version against an
+> existing database. Legacy descriptions of local shipment/customer tables below
+> are superseded by that guide. No Customer schema migration is required.
+
 # HỆ THỐNG QUẢN LÝ VẬN ĐƠN
 ### SHIPMENT MANAGEMENT & REAL-TIME DELIVERY TRACKING
 
@@ -837,10 +844,10 @@ Lưu ý quan trọng trong mô hình dữ liệu hiện tại:
 shipments.shipper_id
         |
         v
-users.user_id
+staff_accounts.user_id
 ```
 
-`shipments.shipper_id` tham chiếu `users.user_id`, không tham chiếu `shippers.shipper_id`.
+`shipments.shipper_id` tham chiếu `staff_accounts.user_id`, không tham chiếu `shippers.shipper_id`.
 
 Điều này giúp xác định chính xác tài khoản Shipper được phân công vận đơn.
 

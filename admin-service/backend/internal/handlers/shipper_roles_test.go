@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
+	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -49,6 +51,19 @@ func (*roleTx) Rollback() error { return nil }
 func setupRoleHandlerDB(t *testing.T, admin, history, open bool) *roleConn {
 	t.Helper()
 	conn := &roleConn{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/internal/shippers/7/references" || r.Header.Get("X-API-Key") != "owner-key" {
+			t.Errorf("unexpected reference request %s", r.URL)
+		}
+		count := 0
+		if open {
+			count = 1
+		}
+		fmt.Fprintf(w, `{"success":true,"data":{"open_assignments":%d,"has_history":%t}}`, count, history)
+	}))
+	t.Cleanup(server.Close)
+	t.Setenv("WAREHOUSE_BASE_URL", server.URL)
+	t.Setenv("WAREHOUSE_API_KEY", "owner-key")
 	databaseBefore := database.DB
 	db, err := gorm.Open(postgres.New(postgres.Config{Conn: conn}), &gorm.Config{DisableAutomaticPing: true, SkipDefaultTransaction: true, Logger: logger.Default.LogMode(logger.Silent)})
 	if err != nil {
@@ -138,7 +153,7 @@ func TestDeleteUnreferencedNonAdminShipperStillRemovesAccount(t *testing.T) {
 	}
 	deleted := false
 	for _, write := range conn.writes {
-		if strings.Contains(write.query, `DELETE FROM "users"`) {
+		if strings.Contains(write.query, `DELETE FROM "staff_accounts"`) {
 			deleted = true
 		}
 	}
@@ -158,10 +173,10 @@ func TestDeleteShipperKeepsAdminAccountAndRemovesOnlyShipperRole(t *testing.T) {
 				}
 				roleRemoved, profileRemoved := false, false
 				for _, write := range conn.writes {
-					if strings.Contains(write.query, `DELETE FROM "users"`) || strings.Contains(write.query, `UPDATE "users"`) {
+					if strings.Contains(write.query, `DELETE FROM "staff_accounts"`) || strings.Contains(write.query, `UPDATE "staff_accounts"`) {
 						t.Errorf("Admin account must remain active/unchanged: %+v", write)
 					}
-					if strings.Contains(write.query, `DELETE FROM "user_roles"`) {
+					if strings.Contains(write.query, `DELETE FROM "staff_account_roles"`) {
 						if !strings.Contains(write.query, `"role_id"`) || len(write.args) != 2 || write.args[1] != uint(2) {
 							t.Errorf("removed Admin role or all roles: %+v", write)
 						}

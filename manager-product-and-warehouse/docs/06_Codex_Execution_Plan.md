@@ -1,23 +1,66 @@
-# Kế Hoạch Thực Thi Codex Theo Từng Phần & Ranh Giới (Codex Execution Plan)
+# Execution instructions for the current architecture
 
-- **Model thực thi:** `gpt-6.2-sol` (`model_reasoning_effort = "medium"`)
-- **Skills bắt buộc:** `.agents/skills/test-driven-development`, `.agents/skills/verification-before-completion`, `.agents/skills/executing-plans`
-- **Phạm vi tuyệt đối:** Chỉ code **Backend Go + PostgreSQL (Docker Desktop)** trong `manager-product-and-warehouse/`. **KHÔNG code UI. KHÔNG tự build Docker image** cho đến khi toàn bộ Unit Test PASS và báo người dùng.
+Updated 2026-12-07. Supersedes the previous SKU-order/finance coding checklist.
+Read [scope](00_Project_Context_And_Scope_Guard.md), current documents 01-07 and
+the [approved ownership spec](superpowers/specs/2026-12-07-service-data-ownership.md)
+before changing behavior. Follow the active
+[task plan](superpowers/plans/2026-12-07-service-data-ownership.md).
 
----
+## Boundaries
 
-## Bảng Phân Chia 5 Phần & Ranh Giới Thực Thi
+Customer owns seven unchanged application tables and canonical customer/parcel/
+finance facts. Admin owns five staff/profile/GPS tables. Warehouse owns nine
+catalog/stock/physical-operation tables. Cross-service access uses HTTP only.
+No shared SQL, cross-database joins or persistent canonical-data replicas.
+The accepted product scope is Customer parcels plus manual warehouse inventory;
+there is no active SKU-selling/order-payment/refund feature in Warehouse/Admin.
 
-| Phần | Phạm vi & Files được phép tạo/sửa | Ranh giới CẤM chạm tới ở phần này | Tiêu chí PASS Unit Test trước khi sang phần tiếp |
-| :--- | :--- | :--- | :--- |
-| **Part 1**<br/>Scaffold, Config, Shared Pkgs, SQL Migrations & Docker Desktop | `go.mod`, `go.sum`, `.env.example`, `Dockerfile`, `docker-compose.yml`, `Makefile`, `config/config.go`, `pkg/apperror/*`, `pkg/response/*`, `pkg/codegen/*`, `migrations/000001..000003*.sql` | Không code `internal/domain`, `repository`, `usecase`, `delivery`, `cmd/`. Không build docker image. | `go test ./pkg/... ./config/... -v` PASS 100%. Kiểm tra SQL không chứa `FOREIGN KEY` / `REFERENCES` / `CHECK`. |
-| **Part 2**<br/>Domain Entities, Repository Interfaces & `TxManager` | `internal/domain/*.go`, `internal/repository/postgres/tx_manager.go`, `internal/repository/postgres/tx_manager_test.go` | Không sửa `migrations/`, không code business logic ở `usecase/` hay HTTP ở `delivery/`. | `go test ./internal/domain/... ./internal/repository/postgres/... -v` PASS 100%. |
-| **Part 3**<br/>UC02: Product, Warehouse, Inventory & Transactions | `internal/dto/product_dto.go`, `internal/dto/warehouse_dto.go`, `internal/repository/postgres/product_repository.go`, `warehouse_repository.go`, `internal/usecase/product_usecase.go`, `warehouse_usecase.go`, `product_usecase_test.go`, `warehouse_usecase_test.go` | Không code `order_*`, `payment_*`, `shipment_*`, không code `delivery/http/`. | `go test ./internal/usecase/... -v` PASS 100% (bao gồm test `ERR_INSUFFICIENT_STOCK`, `ERR_BELOW_RESERVED_STOCK`, `ERR_WAREHOUSE_ACCESS_DENIED`). |
-| **Part 4**<br/>UC01: Order, Payment, Refund & Shipment | `internal/dto/order_dto.go`, `shipment_dto.go`, `internal/repository/postgres/order_repository.go`, `payment_repository.go`, `shipment_repository.go`, `internal/usecase/order_usecase.go`, `shipment_usecase.go`, `order_usecase_test.go`, `shipment_usecase_test.go` | Không code `delivery/http/` hay `cmd/api/main.go`. | `go test ./internal/usecase/... -v` PASS 100% (bao gồm test State Machine, Cancel+Refund, chống hủy 2 lần, Shipment 1:1, DELIVERED COD PAID, RETURNED hoàn kho). |
-| **Part 5**<br/>HTTP Delivery, JWT/RBAC Middleware, Router & `cmd/api/main.go` | `internal/delivery/http/middleware/*.go`, `internal/delivery/http/handler/*.go`, `internal/delivery/http/router.go`, `cmd/api/main.go` + unit tests (`auth_middleware_test.go`, `handler/*_test.go`) | Không tạo UI. Không chạy `docker build`. | `go test ./... -v` PASS 100% và `go build ./cmd/api` thành công không lỗi. |
+Warehouse edits stay under manager-product-and-warehouse/ unless explicit task
+authorization assigns Customer/Admin work. Do not alter released SQL/Flyway
+history to conceal old ownership. New Warehouse migrations add no FK/CHECK
+constraints. Never modify the Customer schema for this transition.
 
----
+## Execution sequence
 
-## Cấu Hình Triển Khai DB Bằng Docker Desktop (`docker-compose.yml`)
-- Service `postgres`: image `postgres:16-alpine`, database `dc_post`, port `5432:5432`, mount volume lưu dữ liệu và mount `./migrations` vào `/docker-entrypoint-initdb.d` (chỉ các file `.up.sql` hoặc qua service `migrate` dùng `migrate/migrate`) kèm `healthcheck` (`pg_isready`).
-- Service `api`: khai báo `build: .` với `Dockerfile` multi-stage Go 1.24 + alpine, `depends_on` postgres `service_healthy` — sẵn sàng để người dùng chạy `docker compose up --build` sau khi toàn bộ unit test PASS.
+1. Read owner contracts and current router/DTOs before writing adapters.
+   Preserve ID namespaces and distinguish 0-based Customer pages from 1-based
+   Warehouse pages.
+2. Write and run meaningful failing tests for owner auth/failures, composition,
+   command idempotency/assignment checks and retirement safeguards.
+3. Implement the smallest coherent vertical change. Keep outbound keys/timeouts
+   server-side; validate owner envelopes and matching tracking/operation identity.
+4. Verify targeted checks, then relevant complete suites and production builds.
+   Diagnose failures before proposing fixes. Never claim success from old output.
+5. Review migration preflight, runtime route registration, frontend payload
+   handling, authorization and GPS compatibility together. Update current docs
+   when the accepted contract changes.
+
+## Required checks
+
+- Warehouse and Admin: fresh go test ./... in each module.
+- Customer: relevant/full backend tests with a fresh required artifact.
+- Changed frontends: their test scripts and production builds.
+- Configuration: compose validation and reachable owner endpoints where available.
+- Migration: isolated restored PostgreSQL rehearsal, table ownership inspection
+  and rollback evidence before deployment, never against an unreviewed live DB.
+
+Maven must not overlap Go/frontend builds on this machine. Coordinate resource
+usage rather than treating environmental build failures as passing checks.
+
+## Review traps
+
+No Customer integer ID as staff/order/operation ID; no invented order_id; no
+shipping fee labeled COD; no blank-key internal access; no local SQL fallback;
+no Customer contacts cached as Warehouse/Admin entities; no active /orders or
+SKU shipment creation; no removed reservation or finance controls in the UI.
+RETURNED remains terminal/distinct and Customer GPS remains visible by API.
+
+Reference APIs fail closed but are not distributed transaction locks. Do not
+claim assignment/deactivation atomicity under the current frozen contracts.
+
+## Completion report
+
+State exactly what changed and which fresh checks passed. Report owner outages,
+migration rehearsal limits and remaining concurrency limits plainly. Keep backups,
+preflight/reconciliation and deployment approval separate from code verification.
+Do not run live migrations, publish or commit unless the task authorizes it.

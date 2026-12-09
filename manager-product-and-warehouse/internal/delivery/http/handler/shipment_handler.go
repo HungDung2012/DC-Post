@@ -13,7 +13,6 @@ import (
 )
 
 type ShipmentService interface {
-	CreateShipment(context.Context, usecase.Actor, dto.CreateShipmentReq) (dto.ShipmentResponse, error)
 	ScanTrackingEvent(context.Context, usecase.Actor, int, dto.ScanTrackingEventReq) (dto.TrackingEventResponse, error)
 	GetShipmentByTrackingCode(context.Context, usecase.Actor, string) (dto.ShipmentTrackingResponse, error)
 	GetPublicTracking(context.Context, string) (dto.PublicShipmentTrackingResponse, error)
@@ -32,19 +31,6 @@ type ShipmentHandler struct {
 
 func NewShipmentHandler(service ShipmentService) *ShipmentHandler {
 	return &ShipmentHandler{service: service}
-}
-
-func (h *ShipmentHandler) CreateShipment(c *gin.Context) {
-	var req dto.CreateShipmentReq
-	if !bindJSON(c, &req) {
-		return
-	}
-	if req.OrderID <= 0 || (req.ShipperID != nil && *req.ShipperID <= 0) {
-		invalidRequest(c)
-		return
-	}
-	result, err := h.service.CreateShipment(c.Request.Context(), middleware.ActorFromContext(c), req)
-	respond(c, result, err, http.StatusCreated, "Tạo vận đơn và xuất kho thành công")
 }
 
 func (h *ShipmentHandler) ScanTrackingEvent(c *gin.Context) {

@@ -52,7 +52,7 @@ func (m warehouseMock) RemoveStaff(_ context.Context, actor usecase.Actor, id, u
 }
 
 func TestWarehouseRoutes(t *testing.T) {
-	router := delivery.NewRouter(jwtSecret, "", handler.NewProductHandler(nil), handler.NewWarehouseHandler(warehouseMock{t: t}), handler.NewOrderHandler(nil), handler.NewShipmentHandler(nil))
+	router := delivery.NewRouter(jwtSecret, "", handler.NewProductHandler(nil), handler.NewWarehouseHandler(warehouseMock{t: t}), handler.NewShipmentHandler(nil))
 	for _, route := range []struct{ method, path string }{
 		{"POST", "/warehouses"}, {"PUT", "/warehouses/3"}, {"POST", "/warehouses/3/staff"}, {"DELETE", "/warehouses/3/staff/19"},
 	} {

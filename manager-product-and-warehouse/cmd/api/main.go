@@ -14,6 +14,7 @@ import (
 	"dc-post/manager-product-and-warehouse/config"
 	delivery "dc-post/manager-product-and-warehouse/internal/delivery/http"
 	"dc-post/manager-product-and-warehouse/internal/delivery/http/handler"
+	"dc-post/manager-product-and-warehouse/internal/owner"
 	"dc-post/manager-product-and-warehouse/internal/repository/postgres"
 	"dc-post/manager-product-and-warehouse/internal/usecase"
 )
@@ -49,15 +50,17 @@ func run(ctx context.Context) error {
 	tx := postgres.NewTxManager(pool)
 	products := postgres.NewProductRepository(pool)
 	warehouses := postgres.NewWarehouseRepository(pool)
-	orders := postgres.NewOrderRepository(pool)
-	payments := postgres.NewPaymentRepository(pool)
 	shipments := postgres.NewShipmentRepository(pool)
+	customerOwner := owner.NewCustomer(cfg.CustomerBaseURL, cfg.CustomerReadAPIKey, nil)
+	staffOwner := owner.NewStaff(cfg.AdminBaseURL, cfg.AdminAPIKey, nil)
+	warehouses.SetStaffOwner(staffOwner)
+	shipmentService := usecase.NewShipmentUsecase(shipments, warehouses, tx)
+	shipmentService.SetOwners(customerOwner, staffOwner)
 
 	router := delivery.NewRouter(cfg.JWTSecret, cfg.InternalAPIKey,
 		handler.NewProductHandler(usecase.NewProductUsecase(products)),
 		handler.NewWarehouseHandler(usecase.NewWarehouseUsecase(warehouses, products, tx)),
-		handler.NewOrderHandler(usecase.NewOrderUsecase(orders, payments, warehouses, products, shipments, tx)),
-		handler.NewShipmentHandler(usecase.NewShipmentUsecase(shipments, orders, payments, warehouses, tx)),
+		handler.NewShipmentHandler(shipmentService),
 	)
 	server := &http.Server{
 		Addr:              cfg.HTTPPort,

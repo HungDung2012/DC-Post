@@ -145,144 +145,83 @@ export interface InventoryTransaction {
   created_at: string
 }
 
-export interface CreateOrderReq {
-  custom_id?: number
-  warehouse_id: number
-  payment_method: string
-  items: OrderItemReq[]
+export interface CustomerContact {
+  name: string
+  phone: string
+  address: string
 }
 
-export interface OrderItemReq {
-  product_id: number
-  quantity: number
+export interface CustomerShipment {
+  shipmentId: number
+  trackingCode: string
+  sender: CustomerContact
+  recipient: CustomerContact
+  parcel: { weightKg: number; lengthCm: number; widthCm: number; heightCm: number }
+  items: Array<{ itemId: number; name: string; category: string; quantity: number; declaredValue: number; note: string | null }>
+  shippingFee: number
+  paymentMethod: string
+  pickupMethod: string
+  dropOffWarehouseId: number | null
+  creationChannel: string
+  note: string | null
+  createdAt: string
+  syncStatus: string
+  cancellationStatus: string
+  cancelReason: string | null
+  cancelledAt: string | null
 }
 
-export interface OrderListQuery extends PageQuery, DateRangeQuery {
-  status_code?: string
-  order_code?: string
-  custom_id?: number
-}
-
-export interface UpdateOrderStatusReq {
-  new_status_code: string
-}
-
-export interface ConfirmPaymentReq {
-  transaction_code: string
-}
-
-export interface UpdateRefundStatusReq {
-  refund_status: string
-}
-
-export interface StatusResponse {
+export interface ShipmentOperation {
+  shipment_id: number
+  tracking_code: string
   status_id: number
-  status_code: string
-  status_name: string
-}
-
-export interface OrderSummary {
-  order_id: number
-  order_code: string
-  custom_id: number
-  warehouse_id: number
-  status: StatusResponse
-  total_amount: number
-  payment_method: string
+  current_status: string
+  current_warehouse_id: number | null
+  shipper_id: number | null
+  delivered_at: string | null
   created_at: string
+  updated_at: string
 }
 
-export interface Order extends OrderSummary {
-  items: OrderItem[]
-  payment: Payment
+export interface CustomerParcel {
+  customer: { customerId: number | null; shipment: CustomerShipment }
+  operation: ShipmentOperation | null
 }
 
-export interface OrderDetailResponse extends Order {
-  refunds: Refund[]
-  shipments: Shipment[]
-  status_history: OrderStatusHistory[]
+export interface CustomerParcelPage {
+  items: CustomerParcel[]
+  pagination: { page: number; limit: number; total: number }
 }
 
-export interface OrderItem {
-  order_item_id: number
-  product_id: number
-  item_name: string
-  quantity: number
-  unit_price: number
-}
-
-export interface Payment {
-  payment_id: number
-  amount: number
-  payment_method: string
-  payment_status: string
-  transaction_code: string | null
-  paid_at: string | null
-}
-
-export interface Refund {
-  refund_id: number
-  payment_id: number
-  refund_amount: number
-  refund_status: string
-  created_at: string
-}
-
-export interface OrderStatusHistory {
-  history_id: number
-  order_id: number
-  old_status: StatusResponse | null
-  new_status: StatusResponse
-  changed_by: number
-  change_at: string
-}
-
-export interface OrderStatusChangeResponse {
-  order_id: number
-  order_code: string
-  old_status_code: string
-  new_status_code: string
-  changed_by: number
-  change_at: string
-}
-
-export interface CancelOrderResponse {
-  order_id: number
-  status_code: string
-  stock_released: boolean
-  refund: Refund | null
-}
-
-export interface CreateShipmentReq {
-  order_id: number
-  shipper_id?: number | null
+export interface CustomerParcelQuery extends PageQuery {
+  q?: string
 }
 
 export interface ScanTrackingEventReq {
   status_code: string
+  note?: string
+  request_key?: string
   from_warehouse_id?: number | null
   warehouse_id?: number | null
-}
-
-export interface Shipment {
-  shipment_id: number
-  order_id: number
-  tracking_code: string
-  shipper_id: number | null
-  status: StatusResponse
-  current_warehouse_id: number | null
-  cod_amount: number
-  delivered_at: string | null
 }
 
 export interface ShipmentTrackingResponse {
   shipment_id: number
   tracking_code: string
-  order_id: number
   current_status: string
   current_warehouse: WarehouseSummary | null
   delivered_at: string | null
   events: ShipmentTrackingEvent[]
+}
+
+export interface PublicShipmentTrackingResponse {
+  tracking_code: string
+  current_status: string
+  current_status_name: string
+  updated_at: string
+  delivered_at: string | null
+  current_warehouse: { warehouse_name: string; address: string } | null
+  events: Array<{ status_code: string; status_name: string; area: string; occurred_at: string }>
 }
 
 export interface ShipmentTrackingEvent {
@@ -293,16 +232,11 @@ export interface ShipmentTrackingEvent {
   warehouse_id: number | null
   scanned_by: number
   scanned_at: string
+  note?: string | null
 }
 
 export type ProductResponse = Product
 export type WarehouseResponse = Warehouse
 export type InventoryResponse = Inventory
 export type InventoryTransactionResponse = InventoryTransaction
-export type OrderResponse = Order
-export type OrderItemResponse = OrderItem
-export type OrderStatusHistoryResponse = OrderStatusHistory
-export type PaymentResponse = Payment
-export type RefundResponse = Refund
-export type ShipmentResponse = Shipment
 export type TrackingEventResponse = ShipmentTrackingEvent

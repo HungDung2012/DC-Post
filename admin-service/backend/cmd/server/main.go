@@ -44,6 +44,7 @@ func main() {
 		gin.SetMode(gin.ReleaseMode)
 	}
 	router := gin.Default()
+	router.GET("/internal/staff/:id", handlers.InternalStaff)
 	_ = router.SetTrustedProxies(nil)
 	allowed := strings.Split(getEnv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174"), ",")
 	router.Use(middleware.CORS(allowed))

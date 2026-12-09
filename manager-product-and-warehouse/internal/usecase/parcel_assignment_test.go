@@ -28,16 +28,17 @@ func (s *assignmentStore) GetPublicTracking(ctx context.Context, code string) (d
 func TestParcelAssignmentAndPrivateTracking(t *testing.T) {
 	_, _, _, _, tx := setupUC01()
 	owner := int64(9000000000)
-	store := &assignmentStore{parcelStore: parcelStore{uc01Shipments: uc01Shipments{shipment: domain.Shipment{ID: 1, TrackingCode: "CP-42", SourceType: domain.ShipmentSourceCustomerParcel, ExternalCustomerID: &owner, StatusID: 2}}}}
-	uc := NewShipmentUsecase(store, nil, nil, nil, tx)
+	store := &assignmentStore{parcelStore: parcelStore{uc01Shipments: uc01Shipments{shipment: domain.Shipment{ID: 1, TrackingCode: "CP-42", SourceType: domain.ShipmentSourceCustomerParcel, StatusID: 2}}}}
+	uc := NewShipmentUsecase(store, nil, tx)
+	attachOwners(t, uc)
 	for _, id := range []int{7, 7, 8} {
 		got, err := uc.AssignCustomerParcelShipper(t.Context(), "CP-42", dto.AssignCustomerParcelShipperReq{ShipperUserID: id})
 		if err != nil || got.ShipperUserID == nil || *got.ShipperUserID != id || got.ExternalCustomerID == nil || *got.ExternalCustomerID != owner || !store.locked {
 			t.Fatalf("assignment %+v %v", got, err)
 		}
 	}
-	if len(store.events) != 0 || store.shipment.StatusID != 2 {
-		t.Fatal("assignment changed business state")
+	if len(store.events) != 2 || store.shipment.StatusID != 2 {
+		t.Fatal("assignment must preserve status and retain history")
 	}
 	private, err := uc.GetInternalTracking(t.Context(), "CP-42")
 	if err != nil || private.ShipperUserID == nil || *private.ShipperUserID != 8 {
@@ -59,7 +60,7 @@ func TestParcelAssignmentAndPrivateTracking(t *testing.T) {
 			t.Fatalf("terminal %d: %v", status, err)
 		}
 	}
-	store.shipment.SourceType = domain.ShipmentSourceOrder
+	store.shipment.SourceType = "LEGACY"
 	if _, err := uc.AssignCustomerParcelShipper(t.Context(), "CP-42", dto.AssignCustomerParcelShipperReq{ShipperUserID: 9}); !errors.Is(err, apperror.ErrInvalidStatusTransition) {
 		t.Fatalf("ORDER: %v", err)
 	}

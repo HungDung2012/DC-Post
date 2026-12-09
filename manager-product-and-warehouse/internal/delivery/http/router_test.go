@@ -66,7 +66,7 @@ func (s integrationShipmentService) GetCustomerShipmentSummary(_ context.Context
 func TestCustomerIntegrationRoutes(t *testing.T) {
 	const key = "customer-integration-test-key"
 	router := NewRouter("jwt-test-secret", key, handler.NewProductHandler(nil), handler.NewWarehouseHandler(integrationWarehouseService{}),
-		handler.NewOrderHandler(nil), handler.NewShipmentHandler(integrationShipmentService{t: t}))
+		handler.NewShipmentHandler(integrationShipmentService{t: t}))
 	for _, test := range []struct {
 		method, path, body string
 		wantCode           int
@@ -129,7 +129,7 @@ func (s *counterSubmissionService) SubmitCustomerParcel(_ context.Context, key s
 func TestCounterSubmissionRequiresInternalKeyAndBindsHonestIdentity(t *testing.T) {
 	service := &counterSubmissionService{}
 	router := NewRouter("jwt-test-secret", "test-key", handler.NewProductHandler(nil), handler.NewWarehouseHandler(nil),
-		handler.NewOrderHandler(nil), handler.NewShipmentHandler(service))
+		handler.NewShipmentHandler(service))
 	for _, test := range []struct {
 		key  string
 		want int
@@ -155,7 +155,7 @@ func (emptyCancellationService) CancelCustomerParcel(_ context.Context, code, ke
 
 func TestCancelCustomerParcelAllowsEmptyBodyWithoutContentLength(t *testing.T) {
 	router := NewRouter("jwt-test-secret", "test-key", handler.NewProductHandler(nil), handler.NewWarehouseHandler(nil),
-		handler.NewOrderHandler(nil), handler.NewShipmentHandler(emptyCancellationService{}))
+		handler.NewShipmentHandler(emptyCancellationService{}))
 	tests := []struct {
 		body string
 		want int

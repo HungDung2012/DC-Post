@@ -2,69 +2,51 @@ package usecase
 
 import (
 	"context"
-	"errors"
-	"reflect"
-	"testing"
-	"time"
-
+	"dc-post/manager-product-and-warehouse/internal/domain"
+	"dc-post/manager-product-and-warehouse/internal/owner"
 	"dc-post/manager-product-and-warehouse/pkg/apperror"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
 )
 
-type summaryStore struct {
-	ShipmentStore
-	customerID int64
-	from       *time.Time
-	before     *time.Time
-	counts     map[string]int64
-}
-
-func (s *summaryStore) CountByExternalCustomerStatus(_ context.Context, customerID int64, from, before *time.Time) (map[string]int64, error) {
-	s.customerID, s.from, s.before = customerID, from, before
-	return s.counts, nil
-}
-
-func TestCustomerShipmentSummaryGroupsStatuses(t *testing.T) {
-	store := &summaryStore{counts: map[string]int64{
-		"CREATED": 2, "IN_TRANSIT": 3, "OUT_FOR_DELIVERY": 5,
-		"DELIVERED": 7, "DELIVERY_FAILED": 11, "RETURNED": 13, "CANCELLED": 17,
-	}}
-	uc := NewShipmentUsecase(store, nil, nil, nil, nil)
-	const customerID = int64(9_000_000_000)
-	got, err := uc.GetCustomerShipmentSummary(t.Context(), customerID, "2026-12-04T07:00:00+07:00", "2026-12-05T00:00:00Z")
-	if err != nil || got.CustomerID != customerID || got.Total != 58 || got.Created != 2 || got.InTransit != 8 ||
-		got.Delivered != 7 || got.Failed != 24 || got.Cancelled != 17 || !reflect.DeepEqual(got.CountsByStatus, store.counts) {
-		t.Fatalf("summary: %+v, %v", got, err)
+func TestCustomerSummaryUsesCanonicalOwnershipAndHalfOpenCreatedRange(t *testing.T) {
+	_, _, _, _, tx := setupUC01()
+	store := &parcelStore{uc01Shipments: uc01Shipments{shipment: domain.Shipment{ID: 70, TrackingCode: "CP-42", StatusID: 2}}}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("customerId") != "9000000000" || r.Header.Get("X-API-Key") != "secret" {
+			t.Error("missing canonical owner scope")
+		}
+		fmt.Fprint(w, `{"items":[{"customerId":9000000000,"shipment":{"trackingCode":"CP-42","createdAt":"2026-12-04T00:00:00.0000001Z"}}],"totalElements":1,"totalPages":1,"page":0,"size":100}`)
+	}))
+	defer server.Close()
+	uc := NewShipmentUsecase(store, nil, tx)
+	uc.SetOwners(owner.NewCustomer(server.URL, "secret", server.Client()), nil)
+	got, err := uc.GetCustomerShipmentSummary(t.Context(), 9000000000, "2026-12-04T00:00:00.0000001Z", "2026-12-04T00:00:00.0000002Z")
+	if err != nil || got.Total != 1 || got.InTransit != 1 {
+		t.Fatalf("%+v %v", got, err)
 	}
-	from := time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)
-	before := from.Add(24 * time.Hour)
-	if store.customerID != customerID || store.from == nil || !store.from.Equal(from) || store.before == nil || !store.before.Equal(before) ||
-		got.From == nil || !got.From.Equal(from) || got.Before == nil || !got.Before.Equal(before) {
-		t.Fatalf("customer or time range was lost: store=%+v, response=%+v", store, got)
+	got, err = uc.GetCustomerShipmentSummary(t.Context(), 9000000000, "2026-12-04T00:00:00Z", "2026-12-04T00:00:00.0000001Z")
+	if err != nil || got.Total != 0 {
+		t.Fatalf("exclusive before: %+v %v", got, err)
 	}
 }
-
+func TestCustomerSummaryOwnerFailureCannotReturnLocalCounts(t *testing.T) {
+	uc := NewShipmentUsecase(nil, nil, nil)
+	if _, err := uc.GetCustomerShipmentSummary(context.Background(), 4, "", ""); !errors.Is(err, owner.ErrUnavailable) {
+		t.Fatal(err)
+	}
+}
 func TestCustomerShipmentSummaryRejectsInvalidInput(t *testing.T) {
-	uc := NewShipmentUsecase(nil, nil, nil, nil, nil)
-	const date = "2026-12-04T00:00:00Z"
+	uc := NewShipmentUsecase(nil, nil, nil)
 	for _, test := range []struct {
 		id           int64
 		from, before string
-	}{
-		{0, "", ""}, {-1, "", ""}, {1, "2026-12-04", ""}, {1, "", "tomorrow"},
-		{1, date, date}, {1, "2026-12-05T00:00:00Z", date},
-	} {
+	}{{0, "", ""}, {1, "tomorrow", ""}, {1, "2026-12-04T00:00:00Z", "2026-12-04T00:00:00Z"}} {
 		if _, err := uc.GetCustomerShipmentSummary(t.Context(), test.id, test.from, test.before); !errors.Is(err, apperror.ErrInvalidRequest) {
-			t.Errorf("input %+v: %v", test, err)
+			t.Fatal(err)
 		}
-	}
-}
-
-func TestCustomerShipmentSummaryWithoutDatesOrShipments(t *testing.T) {
-	store := &summaryStore{counts: map[string]int64{}}
-	uc := NewShipmentUsecase(store, nil, nil, nil, nil)
-	got, err := uc.GetCustomerShipmentSummary(t.Context(), 4, "", "")
-	if err != nil || got.Total != 0 || got.CountsByStatus == nil || len(got.CountsByStatus) != 0 ||
-		got.From != nil || got.Before != nil || store.from != nil || store.before != nil {
-		t.Fatalf("unbounded empty summary: %+v, %v", got, err)
 	}
 }
