@@ -1,6 +1,6 @@
 # TÀI LIỆU THIẾT KẾ VÀ ÁNH XẠ ERD VỚI CƠ SỞ DỮ LIỆU
 
-## HỆ THỐNG QUẢN LÝ VẬN ĐƠN — PTIT SHIPMENT MANAGEMENT PORTAL
+## SHIPFLOW — HỆ THỐNG QUẢN LÝ VẬN ĐƠN
 
 **Database:** PostgreSQL  
 **ORM:** GORM  

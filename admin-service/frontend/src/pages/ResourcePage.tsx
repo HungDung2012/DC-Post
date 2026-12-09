@@ -7,7 +7,7 @@ import {
 import type { ColumnsType } from 'antd/es/table'
 import {
   PlusOutlined, SearchOutlined, EditOutlined, LockOutlined,
-  UnlockOutlined, ReloadOutlined, DeleteOutlined, TeamOutlined
+  UnlockOutlined, ReloadOutlined, DeleteOutlined
 } from '@ant-design/icons'
 import api from '../api/client'
 
@@ -223,29 +223,19 @@ export default function ResourcePage({
     : rows.filter((record) => record.status === status)
 
   return (
-    <div className="page-stack resource-page">
-      <div className="page-heading resource-page-heading">
-        <div className="resource-heading-copy">
-          <span className="section-kicker">QUẢN LÝ DỮ LIỆU</span>
+    <div className="page-stack">
+      <div className="page-heading">
+        <div>
           <Typography.Title level={2}>{title}</Typography.Title>
           <Typography.Text type="secondary">{subtitle}</Typography.Text>
         </div>
-        <Button type="primary" size="large" icon={<PlusOutlined />} onClick={openCreate} className="resource-create-button">
+        <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
           {createLabel}
         </Button>
       </div>
 
-      <Card bordered={false} className="table-card resource-table-card">
-        <div className="resource-table-heading">
-          <div className="resource-table-heading-icon"><TeamOutlined /></div>
-          <div>
-            <strong>Danh sách {title.toLocaleLowerCase('vi')}</strong>
-            <span>Tra cứu và cập nhật thông tin trực tiếp trên hệ thống.</span>
-          </div>
-          <div className="resource-record-count"><strong>{total}</strong><span>bản ghi</span></div>
-        </div>
-
-        <div className="table-toolbar resource-table-toolbar">
+      <Card bordered={false} className="table-card">
+        <div className="table-toolbar">
           <Input
             allowClear
             prefix={<SearchOutlined />}
@@ -257,8 +247,8 @@ export default function ResourcePage({
           />
           <Select
             allowClear
-            placeholder="Lọc trạng thái"
-            className="resource-filter-select"
+            placeholder="Trạng thái"
+            style={{ width: 170 }}
             value={status}
             onChange={(value) => { setPage(1); setStatus(value) }}
             options={[
@@ -269,8 +259,8 @@ export default function ResourcePage({
           {endpoint === 'users' && (
             <Select
               allowClear
-              placeholder="Lọc vai trò"
-              className="resource-filter-select role-filter-select"
+              placeholder="Vai trò"
+              style={{ width: 190 }}
               value={role}
               onChange={(value) => { setPage(1); setRole(value) }}
               options={[
@@ -279,7 +269,7 @@ export default function ResourcePage({
               ]}
             />
           )}
-          <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading} className="resource-refresh-button">
+          <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
             Làm mới
           </Button>
         </div>
@@ -289,7 +279,6 @@ export default function ResourcePage({
           columns={tableColumns}
           dataSource={visibleRows}
           loading={loading}
-          className="resource-table"
           scroll={{ x: allowDelete ? 1120 : 950 }}
           pagination={endpoint === 'users' ? {
             current: page,
@@ -307,16 +296,15 @@ export default function ResourcePage({
       </Card>
 
       <Modal
-        title={<div className="resource-modal-title"><span className="resource-modal-icon"><TeamOutlined /></span><span><strong>{editing ? 'Cập nhật thông tin' : 'Thêm mới'}</strong><small>{editing ? 'Điều chỉnh thông tin bản ghi đã chọn.' : 'Nhập thông tin để tạo bản ghi mới.'}</small></span></div>}
+        title={editing ? 'Cập nhật thông tin' : 'Thêm mới'}
         open={open}
         onCancel={() => setOpen(false)}
         onOk={save}
         okText="Lưu dữ liệu"
         cancelText="Hủy"
-        width={660}
+        width={620}
         confirmLoading={saving}
         forceRender
-        className="resource-modal"
       >
         <Form form={form} layout="vertical" className="resource-form">
           <div className="form-grid">
@@ -335,12 +323,18 @@ export default function ResourcePage({
                         { pattern: /^[^\s@]+@gmail\.com$/i, message: 'Chỉ chấp nhận địa chỉ @gmail.com' }
                       ]
                     : []),
-                  ...(field.type === 'password' ? [{ min: 8, message: 'Tối thiểu 8 ký tự' }] : [])
+                  ...(field.type === 'password'
+                    ? [{ min: 8, message: 'Tối thiểu 8 ký tự' }]
+                    : [])
                 ]}
                 className={field.type === 'textarea' ? 'form-span' : ''}
               >
                 {field.type === 'select' || field.type === 'multi' ? (
-                  <Select mode={field.type === 'multi' ? 'multiple' : undefined} placeholder={field.placeholder || `Chọn ${field.label.toLowerCase()}`} options={field.options} />
+                  <Select
+                    mode={field.type === 'multi' ? 'multiple' : undefined}
+                    placeholder={field.placeholder || `Chọn ${field.label.toLowerCase()}`}
+                    options={field.options}
+                  />
                 ) : field.type === 'password' ? (
                   <Input.Password placeholder={editing ? 'Để trống nếu không đổi mật khẩu' : 'Nhập mật khẩu'} />
                 ) : field.type === 'textarea' ? (

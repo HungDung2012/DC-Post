@@ -50,7 +50,7 @@ export default function ShipperProfile() {
 
   return <div className="page-stack">
     <div className="page-heading">
-      <div><span className="section-kicker">THÔNG TIN NHÂN VIÊN</span><Typography.Title level={2}>Hồ sơ cá nhân</Typography.Title><Typography.Text type="secondary">Xem và cập nhật thông tin liên hệ, khu vực và phương tiện của bạn.</Typography.Text></div>
+      <div><Typography.Title level={2}>Hồ sơ cá nhân</Typography.Title><Typography.Text type="secondary">Xem và cập nhật thông tin liên hệ, khu vực và phương tiện của bạn.</Typography.Text></div>
       <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>Tải lại</Button>
     </div>
     {error && <Alert type="error" showIcon message={error} />}

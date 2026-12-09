@@ -1,120 +1,131 @@
-# HỆ THỐNG QUẢN LÝ VẬN ĐƠN
+# SHIPFLOW ADMIN SERVICE
 
-Ứng dụng web hỗ trợ quản lý tài khoản, hồ sơ nhân viên vận chuyển và theo dõi quá trình giao hàng. Hệ thống gồm hai phân hệ chính **Admin** và **Shipper**. Phiên bản này bổ sung chức năng theo dõi vị trí GPS: thiết bị của Shipper gửi tọa độ đến Backend, Backend chuyển tiếp qua **Apache Kafka**, lưu vị trí mới nhất vào **PostgreSQL** và cập nhật bản đồ Admin thông qua **WebSocket**.
+**Hệ thống quản trị nhân viên vận chuyển và cổng làm việc dành cho Shipper**
 
-> **Phạm vi đồ án:** Tập trung vào quản lý nhân viên vận chuyển, quản lý tài khoản/vai trò và theo dõi vị trí giao hàng. Các nghiệp vụ Shop, kho, tiếp nhận/điều phối vận đơn và báo cáo vận hành không được mở rộng trong phân hệ Admin của phiên bản này.
+## 1. Giới thiệu dự án
 
----
+ShipFlow Admin Service là phân hệ quản trị thuộc hệ thống quản lý vận chuyển ShipFlow, được xây dựng nhằm hỗ trợ quản trị viên quản lý tài khoản, nhân viên vận chuyển và theo dõi hoạt động giao nhận hàng hóa. Đồng thời, hệ thống cung cấp cổng làm việc riêng dành cho nhân viên vận chuyển (Shipper), giúp nhân viên quản lý thông tin cá nhân, theo dõi vận đơn được phân công, cập nhật trạng thái giao hàng và chia sẻ vị trí GPS.
 
-## 1. Chức năng hệ thống
+Dự án được phát triển theo mô hình Frontend – Backend, sử dụng React và TypeScript để xây dựng giao diện người dùng, Golang để xử lý nghiệp vụ phía máy chủ và PostgreSQL để lưu trữ dữ liệu. Apache Kafka và WebSocket được sử dụng nhằm hỗ trợ tiếp nhận, xử lý và truyền tải dữ liệu vị trí GPS theo thời gian thực.
 
-### 1.1. Phân hệ Admin
+## 2. Phạm vi chức năng
 
-- Đăng nhập và xem trang tổng quan.
-- Quản lý tài khoản người dùng: tạo, cập nhật thông tin, khóa và mở khóa tài khoản.
-- Quản lý hồ sơ nhân viên vận chuyển: thông tin cá nhân, khu vực phụ trách, phương tiện và ghi chú.
-- Quản lý và kiểm tra hai vai trò **Admin** và **Shipper**.
-- Xem vị trí GPS mới nhất của nhân viên vận chuyển trên bản đồ.
-- Nhận cập nhật vị trí trực tiếp qua WebSocket.
+Hệ thống bao gồm hai nhóm người dùng chính: Admin và Shipper.
 
-### 1.2. Phân hệ Shipper
+### 2.1. Phân hệ Admin
 
-- Đăng nhập bằng tài khoản do Admin cấp.
-- Xem và cập nhật thông tin hồ sơ cá nhân theo quyền được cấp.
-- Chỉ xem các vận đơn được phân công cho tài khoản đang đăng nhập.
-- Cập nhật quá trình giao hàng: xác nhận lấy hàng, bắt đầu giao, xác nhận giao thành công hoặc giao thất bại.
-- Khi xác nhận giao thất bại, nhập lý do theo yêu cầu nghiệp vụ.
-- Chủ động bật hoặc tắt chia sẻ vị trí tại trang **Chia sẻ vị trí GPS**.
+Admin là người có quyền quản trị và giám sát các hoạt động thuộc phạm vi phân hệ.
 
-### 1.3. Phạm vi chưa triển khai
+Các chức năng chính:
 
-Các chức năng quản lý Shop, quản lý kho, tiếp nhận/điều phối vận đơn và báo cáo vận hành không thuộc phạm vi mở rộng của phân hệ Admin trong phiên bản này. Các bảng nghiệp vụ liên quan vẫn được giữ trong cơ sở dữ liệu nhằm bảo toàn dữ liệu, khóa ngoại và khả năng liên kết với luồng giao hàng hiện có.
+- **Đăng nhập hệ thống:** Xác thực tài khoản Admin thông qua email và mật khẩu, sử dụng JWT để quản lý phiên đăng nhập.
+- **Tổng quan hệ thống:** Hiển thị các thông tin thống kê về tài khoản, nhân viên vận chuyển và tình trạng hoạt động.
+- **Quản lý nhân viên vận chuyển:** Thêm mới, xem danh sách, tìm kiếm, cập nhật thông tin, khóa, mở khóa và xóa hồ sơ Shipper theo các điều kiện nghiệp vụ.
+- **Quản lý tài khoản:** Tạo tài khoản, xem thông tin, cập nhật thông tin cá nhân, trạng thái hoạt động và vai trò người dùng.
+- **Quản lý vai trò:** Theo dõi và quản lý hai vai trò chính là Admin và Shipper.
+- **Theo dõi GPS:** Hiển thị vị trí nhân viên vận chuyển trên bản đồ, tiếp nhận dữ liệu cập nhật thông qua WebSocket.
+- **Quản lý hồ sơ cá nhân:** Xem và cập nhật thông tin tài khoản Admin đang đăng nhập.
 
----
+### 2.2. Phân hệ Shipper
 
-## 2. Công nghệ sử dụng
+Shipper là nhân viên vận chuyển được cấp tài khoản để sử dụng hệ thống.
+
+Các chức năng chính:
+
+- Đăng nhập bằng tài khoản được cấp.
+- Xem và cập nhật thông tin hồ sơ cá nhân.
+- Xem danh sách vận đơn được phân công cho tài khoản đang đăng nhập.
+- Theo dõi thông tin và trạng thái vận đơn.
+- Cập nhật trạng thái lấy hàng và giao hàng theo quy tắc nghiệp vụ của Backend.
+- Bật hoặc tắt chức năng chia sẻ vị trí GPS.
+
+### 2.3. Phạm vi triển khai
+
+Phân hệ tập trung vào quản trị nhân viên vận chuyển và cổng làm việc Shipper. Các giao diện quản lý khách hàng, Shop, kho hàng và điều phối vận đơn không thuộc phạm vi triển khai giao diện của dự án.
+
+Các dữ liệu và API cần thiết để duy trì liên kết với nghiệp vụ vận đơn, lịch sử giao hàng và theo dõi vị trí vẫn được bảo toàn nhằm bảo đảm hoạt động của các chức năng hiện có.
+
+## 3. Công nghệ sử dụng
 
 | Thành phần | Công nghệ |
 |---|---|
-| Frontend | React, TypeScript, Vite, Ant Design |
-| Bản đồ | Leaflet, React-Leaflet, OpenStreetMap |
-| Backend | Go 1.22+, Gin, GORM |
-| Xác thực và bảo mật | JWT, bcrypt |
-| Truyền dữ liệu GPS | Apache Kafka (KRaft), kafka-go |
-| Cập nhật vị trí trực tiếp | WebSocket |
+| Frontend | React 18, TypeScript, Vite |
+| UI Framework | Ant Design 5 |
+| Điều hướng | React Router DOM |
+| Giao tiếp API | Axios |
+| Bản đồ | Leaflet, React-Leaflet |
+| Bản đồ nền | OpenStreetMap |
+| Backend | Golang 1.22+, Gin |
+| ORM | GORM |
+| Xác thực | JWT |
+| Mã hóa mật khẩu | bcrypt |
 | Cơ sở dữ liệu | PostgreSQL 16 |
-| Công cụ quản trị CSDL | pgAdmin 4 |
-| Môi trường chạy Kafka | Docker Desktop, Docker Compose |
+| Truyền tải dữ liệu | Apache Kafka |
+| Giao tiếp thời gian thực | WebSocket |
+| Môi trường Kafka | Docker Compose |
 
----
+### 3.1. Frontend
 
-## 3. Kiến trúc tổng thể và luồng GPS
+React kết hợp TypeScript được sử dụng để xây dựng giao diện theo mô hình Component-Based. Ant Design cung cấp các thành phần giao diện như bảng dữ liệu, biểu mẫu, hộp thoại, thông báo và phân trang.
 
-```text
-Laptop Windows của Shipper
-  Trình duyệt lấy vị trí bằng Geolocation API
-                  |
-                  | POST /api/v1/shipper/location (JWT)
-                  v
-          Backend Go + Gin
-             Kafka Producer
-                  |
-                  | Topic: shipper-gps
-                  v
-             Apache Kafka
-                  |
-                  | Kafka Consumer (Go)
-                  v
-          PostgreSQL - shipper_locations
-                  |
-          +-------+----------------+
-          |                        |
-          v                        v
-     REST API lấy vị trí       WebSocket phát vị trí mới
-          |                        |
-          +-----------+------------+
-                      |
-                      v
-              Bản đồ Admin
-           React + Leaflet + OSM
-                Máy cùng Wi-Fi
-```
+Vite hỗ trợ quá trình phát triển và đóng gói ứng dụng. Leaflet và React-Leaflet được sử dụng để hiển thị bản đồ và vị trí GPS của nhân viên vận chuyển.
 
-Nguyên tắc xử lý dữ liệu:
+### 3.2. Backend
 
-- Trình duyệt Shipper không kết nối trực tiếp với Kafka. Trình duyệt gửi tọa độ đến Backend qua API có xác thực JWT.
-- Backend xác định người dùng từ JWT; không sử dụng `shipper_user_id` do trình duyệt tự khai báo làm căn cứ phân quyền.
-- Backend gửi sự kiện vị trí vào Kafka với topic `shipper-gps`.
-- Kafka Consumer đọc sự kiện, cập nhật vị trí mới nhất vào PostgreSQL và phát thông tin đến các kết nối WebSocket đang theo dõi.
-- Mỗi Shipper chỉ lưu một bản ghi vị trí mới nhất trong bảng `shipper_locations`, tránh tạo một bản ghi mới trong cơ sở dữ liệu cho mỗi lần trình duyệt gửi GPS.
-- Kafka message sử dụng `user_id` làm key để các sự kiện của cùng một Shipper được đưa vào cùng partition.
-- Bản đồ nền sử dụng OpenStreetMap; cần kết nối Internet để tải bản đồ nền. Backend, Kafka và PostgreSQL vẫn có thể chạy nội bộ trên laptop trong mạng Wi-Fi.
+Golang kết hợp Gin được sử dụng để xây dựng RESTful API. GORM hỗ trợ thao tác với PostgreSQL thông qua các mô hình dữ liệu.
 
----
+Backend đảm nhiệm xác thực người dùng, kiểm tra quyền truy cập, xử lý nghiệp vụ quản lý tài khoản, nhân viên vận chuyển, hồ sơ cá nhân, vận đơn và dữ liệu GPS.
 
-## 4. Cấu trúc thư mục
+### 3.3. Cơ sở dữ liệu và truyền tải dữ liệu
+
+PostgreSQL được sử dụng để lưu trữ thông tin tài khoản, vai trò, hồ sơ Shipper, dữ liệu vận đơn liên quan và vị trí GPS mới nhất.
+
+Apache Kafka tiếp nhận các sự kiện GPS do Backend phát ra. Kafka Consumer xử lý sự kiện và cập nhật dữ liệu vị trí vào PostgreSQL. WebSocket hỗ trợ truyền tải dữ liệu mới đến giao diện Admin.
+
+## 4. Nhận diện giao diện ShipFlow
+
+Giao diện sử dụng bộ nhận diện thống nhất nhằm tạo trải nghiệm trực quan và chuyên nghiệp.
+
+| Thành phần | Giá trị |
+|---|---|
+| Màu Navy | `#0B1F3A` |
+| Màu xanh chủ đạo | `#2563EB` |
+| Màu xanh nhạt | `#EFF6FF` |
+| Màu nền | `#F5F8FC` |
+| Font chữ | Be Vietnam Pro |
+| Phong cách | Hiện đại, tối giản, trực quan |
+
+Các thành phần giao diện được thiết kế với góc bo từ 12–16px, hiệu ứng đổ bóng nhẹ, trạng thái hover và chuyển động phù hợp. Hệ thống hỗ trợ hiển thị trên laptop, tablet và điện thoại.
+
+## 5. Cấu trúc thư mục dự án
 
 ```text
 admin-service/
+│
 ├── backend/
 │   ├── cmd/
 │   │   └── server/
+│   │       └── main.go
+│   │
 │   ├── internal/
 │   │   ├── database/
 │   │   ├── handlers/
 │   │   ├── middleware/
 │   │   ├── models/
 │   │   └── tracking/
+│   │
 │   ├── .env.example
 │   ├── go.mod
 │   └── go.sum
+│
 ├── database/
 │   └── ERD_MAPPING.md
+│
 ├── frontend/
 │   ├── public/
-│   │   ├── ptit-campus-gate.webp
-│   │   ├── ptit-logo-transparent.png
-│   │   └── ptit-logo-watermark.png
+│   │   ├── images/
+│   │   └── shipflow-mark.svg
+│   │
 │   ├── src/
 │   │   ├── api/
 │   │   ├── auth/
@@ -123,87 +134,105 @@ admin-service/
 │   │   ├── App.tsx
 │   │   ├── main.tsx
 │   │   └── styles.css
+│   │
 │   ├── .env.example
-│   ├── index.html
 │   ├── package.json
-│   ├── package-lock.json
 │   ├── tsconfig.json
 │   └── vite.config.ts
+│
 ├── docker-compose.yml
 ├── setup-local.ps1
+├── start-admin-service.bat
 ├── .gitignore
 └── README.md
 ```
 
-> Cấu trúc trên mô tả các thành phần chính. Một số tệp có thể thay đổi theo phiên bản mã nguồn thực tế.
+### 5.1. Cấu trúc Backend
 
----
+- `cmd/server`: Điểm khởi chạy ứng dụng Backend.
+- `internal/database`: Quản lý kết nối PostgreSQL, cập nhật cấu trúc bảng và khởi tạo dữ liệu ban đầu.
+- `internal/handlers`: Xử lý các yêu cầu API và nghiệp vụ hệ thống.
+- `internal/middleware`: Xác thực JWT, kiểm tra vai trò và quyền truy cập.
+- `internal/models`: Khai báo các mô hình dữ liệu.
+- `internal/tracking`: Xử lý dữ liệu GPS, Kafka Consumer và WebSocket.
 
-## 5. Yêu cầu môi trường
+### 5.2. Cấu trúc Frontend
 
-Cài đặt các công cụ sau trước khi chạy dự án:
+- `src/api`: Cấu hình và giao tiếp với Backend API.
+- `src/auth`: Quản lý trạng thái xác thực và thông tin tài khoản.
+- `src/components`: Các thành phần giao diện dùng chung, AdminLayout, ShipperLayout và ProtectedRoute.
+- `src/pages`: Các trang chức năng của hệ thống.
+- `App.tsx`: Khai báo định tuyến và phân quyền giao diện.
+- `main.tsx`: Khởi tạo ứng dụng React.
+- `styles.css`: Quản lý kiểu dáng và nhận diện giao diện ShipFlow.
 
-- Go 1.22 trở lên.
-- Node.js 20 trở lên và npm.
-- PostgreSQL 16.
-- pgAdmin 4.
-- Docker Desktop.
-- Visual Studio Code (khuyến nghị).
+## 6. Yêu cầu môi trường
 
-### 5.1. Các cổng sử dụng
+Để cài đặt và vận hành dự án trên Windows, cần chuẩn bị:
 
-| Thành phần | Máy chạy | Địa chỉ/cổng |
-|---|---|---|
-| PostgreSQL 16 | Laptop chạy Backend | `localhost:5432` |
-| pgAdmin 4 | Laptop chạy Backend | Kết nối PostgreSQL `localhost:5432` |
-| Kafka | Laptop chạy Backend (Docker) | `localhost:9092` |
-| Backend Go | Laptop chạy Backend | `0.0.0.0:8080` |
-| Frontend Vite | Laptop chạy Backend | `0.0.0.0:5173` |
-| Trang chia sẻ GPS | Laptop Shipper | `http://localhost:5173/delivery/location` |
-| Bản đồ theo dõi | Máy Admin cùng Wi-Fi | `http://<IP-LAN-LAPTOP>:5173/tracking` |
-
-**Lưu ý về PostgreSQL:** `docker-compose.yml` chỉ dùng để chạy Kafka. PostgreSQL 16 được cài trực tiếp trên Windows và tiếp tục sử dụng cổng `5432`. Không cần khởi chạy thêm PostgreSQL container, tránh xung đột cổng và nhầm lẫn dữ liệu.
-
----
-
-## 6. Cài đặt và cấu hình lần đầu
-
-### 6.1. Giải nén dự án
-
-Giải nén mã nguồn và mở thư mục gốc `admin-service` bằng Visual Studio Code.
-
-Trong VS Code, chọn **Terminal → New Terminal**. Đảm bảo Terminal đang đứng tại thư mục gốc dự án trước khi chạy các lệnh ở phần tiếp theo.
-
-### 6.2. Kiểm tra PostgreSQL và tạo database
-
-Mở pgAdmin 4, kết nối đến PostgreSQL 16 với thông tin:
-
-| Trường | Giá trị |
+| Công cụ | Phiên bản |
 |---|---|
-| Host | `localhost` |
-| Port | `5432` |
-| Maintenance database | `postgres` |
-| Username | `postgres` |
-| Password | Mật khẩu PostgreSQL đã đặt trên máy |
+| Hệ điều hành | Windows 10/11 |
+| Golang | 1.22 trở lên |
+| Node.js | 20 trở lên |
+| npm | Đi kèm Node.js |
+| PostgreSQL | 16 |
+| Docker Desktop | Phiên bản hỗ trợ Docker Compose |
+| Visual Studio Code | Khuyến nghị |
 
-Database ứng dụng có tên `shipment_admin`.
+Các cổng mặc định:
 
-- Nếu database `shipment_admin` đã tồn tại và đang chứa dữ liệu, **giữ nguyên database, không xóa và không tạo lại**.
-- Nếu database chưa tồn tại, nhấn chuột phải **Databases → Create → Database**, nhập tên `shipment_admin`, Owner là `postgres`, sau đó nhấn Save.
-- Backend sử dụng GORM AutoMigrate để tạo/cập nhật các bảng cần thiết khi khởi động.
+| Thành phần | Địa chỉ |
+|---|---|
+| PostgreSQL | `localhost:5432` |
+| Kafka | `localhost:9092` |
+| Backend | `localhost:8080` |
+| Frontend | `localhost:5173` |
 
-### 6.3. Tạo file cấu hình Backend
+**Lưu ý:** PostgreSQL được cài đặt và chạy trực tiếp trên Windows. Docker Compose của dự án được sử dụng để khởi động Kafka, không tạo thêm PostgreSQL Container.
 
-Mở PowerShell tại thư mục gốc dự án và chạy:
+## 7. Cài đặt và cấu hình
+
+### 7.1. Tạo cơ sở dữ liệu
+
+Mở pgAdmin 4, kết nối PostgreSQL tại `localhost:5432`.
+
+Nếu database `shipment_admin` chưa tồn tại, thực hiện:
+
+1. Nhấn chuột phải vào Databases.
+2. Chọn Create → Database.
+3. Nhập Database: `shipment_admin`.
+4. Chọn Owner: `postgres`.
+5. Nhấn Save.
+
+Nếu database đã tồn tại và đang sử dụng, tiếp tục dùng database đó, không xóa dữ liệu.
+
+Khi Backend khởi động, GORM thực hiện AutoMigrate để tạo hoặc cập nhật các bảng theo mô hình dữ liệu trong mã nguồn.
+
+### 7.2. Cấu hình Backend
+
+Tại thư mục gốc `admin-service`, mở PowerShell và chạy:
 
 ```powershell
-Copy-Item backend/.env.example backend/.env
-notepad backend/.env
+powershell -ExecutionPolicy Bypass -File .\setup-local.ps1
 ```
 
-Nếu `backend/.env` đã tồn tại từ lần chạy trước, không sao chép đè. Hãy mở file hiện có và chỉ cập nhật các biến cần thiết.
+Tập lệnh yêu cầu nhập:
 
-Cấu hình tham khảo:
+- Mật khẩu PostgreSQL.
+- Email Gmail của Admin.
+- Tên hiển thị Admin.
+- Mật khẩu Admin.
+
+Sau đó, chương trình tạo file `backend/.env` và sinh JWT Secret ngẫu nhiên.
+
+Có thể cấu hình thủ công bằng cách sao chép:
+
+```powershell
+Copy-Item .\backend\.env.example .\backend\.env
+```
+
+Các biến môi trường chính:
 
 ```env
 APP_PORT=8080
@@ -213,108 +242,76 @@ GIN_MODE=debug
 DB_HOST=localhost
 DB_PORT=5432
 DB_USER=postgres
-DB_PASSWORD=MAT_KHAU_POSTGRESQL_CUA_BAN
+DB_PASSWORD=MAT_KHAU_POSTGRESQL
 DB_NAME=shipment_admin
 DB_SSLMODE=disable
 
-JWT_SECRET=KHOA_NGAU_NHIEN_IT_NHAT_32_KY_TU
+JWT_SECRET=CHUOI_BI_MAT_NGAU_NHIEN
 JWT_EXPIRE_HOURS=4
 
-CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://IP_LAN_LAPTOP:5173
+CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174
 
-ADMIN_NAME=Đinh Viết Chiến
-ADMIN_EMAIL=GMAIL_QUAN_TRI_CUA_BAN@gmail.com
-ADMIN_PASSWORD=MAT_KHAU_ADMIN_CUA_BAN
+ADMIN_NAME=TEN_QUAN_TRI_VIEN
+ADMIN_EMAIL=EMAIL@gmail.com
+ADMIN_PASSWORD=MAT_KHAU_ADMIN
 
 KAFKA_BROKERS=localhost:9092
 KAFKA_TOPIC=shipper-gps
 KAFKA_GROUP_ID=shipment-gps-tracking
 ```
 
-Thay các giá trị viết hoa bằng thông tin thực tế:
+Thay thế các giá trị minh họa bằng thông tin thực tế.
 
-- `DB_PASSWORD`: mật khẩu của PostgreSQL 16.
-- `JWT_SECRET`: chuỗi bí mật ngẫu nhiên, tối thiểu 32 ký tự. Giữ nguyên giá trị này giữa các lần chạy; không đưa lên GitHub.
-- `ADMIN_EMAIL`: email quản trị viên chưa được sử dụng trong database.
-- `ADMIN_PASSWORD`: mật khẩu khởi tạo tài khoản Admin theo yêu cầu kiểm tra của Backend.
-- `IP_LAN_LAPTOP`: địa chỉ IPv4 của laptop chạy Backend, dùng khi máy khác truy cập qua Wi-Fi.
+**Lưu ý về tài khoản Admin:**
 
-Sau khi sửa, lưu file bằng `Ctrl + S`.
+- Email khởi tạo phải có đuôi `@gmail.com`.
+- Mật khẩu Admin ban đầu phải dài từ 10 đến 72 byte.
+- Nếu email chưa tồn tại, Backend tạo tài khoản và gán vai trò Admin.
+- Nếu email đã tồn tại, Backend không tự động thay đổi mật khẩu hiện có.
+- Không chia sẻ file `.env`, mật khẩu hoặc JWT Secret.
 
-**Nếu đã có file `.env`:** giữ lại các giá trị bí mật và thông tin database đang dùng. Không thay `DB_PASSWORD`, `JWT_SECRET` hoặc `ADMIN_PASSWORD` bằng giá trị mẫu nếu chưa có chủ đích thay đổi.
+### 7.3. Cấu hình Frontend
 
-### 6.4. Cấu hình Frontend khi chạy qua mạng LAN
+Sao chép file cấu hình mẫu:
 
-Kiểm tra `frontend/.env`. Nếu đang đặt:
-
-```env
-VITE_API_URL=http://127.0.0.1:8080/api/v1
+```powershell
+Copy-Item .\frontend\.env.example .\frontend\.env
 ```
 
-hãy xóa dòng đó hoặc để trống khi cần máy khác truy cập Frontend qua IP LAN của laptop chạy Backend. Frontend sẽ sử dụng hostname hiện tại để gọi API.
+Nội dung mặc định:
 
-### 6.5. Bảo vệ thông tin cấu hình
+```env
+VITE_API_URL=
+```
 
-Không đưa các file sau lên GitHub:
+Để trống biến này, Frontend tự xác định địa chỉ Backend theo hostname của trình duyệt, sử dụng cổng `8080` và tiền tố `/api/v1`.
 
-- `backend/.env`
-- `frontend/.env`
-- Mật khẩu PostgreSQL.
-- Mật khẩu Admin.
-- JWT secret.
+## 8. Khởi động hệ thống
 
-Các file `.env` cần được loại trừ trong `.gitignore`.
+### 8.1. Khởi động bằng tập lệnh
 
----
+Tại thư mục gốc dự án, chạy file:
 
-## 7. Khởi động hệ thống
+```text
+start-admin-service.bat
+```
 
-Nên khởi động theo thứ tự: **PostgreSQL → Kafka → Backend → Frontend**.
+Tập lệnh hỗ trợ kiểm tra cấu hình, khởi động Kafka và mở các cửa sổ Terminal riêng để chạy Backend và Frontend.
 
-### 7.1. Khởi động PostgreSQL
+### 8.2. Khởi động thủ công
 
-Mở Services trên Windows hoặc pgAdmin để xác nhận dịch vụ PostgreSQL 16 đang chạy. Kiểm tra database `shipment_admin` có thể kết nối được.
+**Bước 1 – Khởi động Kafka**
 
-### 7.2. Khởi động Kafka
-
-Mở Terminal tại thư mục gốc `admin-service`:
+Tại thư mục gốc:
 
 ```powershell
 docker compose up -d kafka
 docker compose ps
 ```
 
-Tạo topic GPS nếu chưa có:
+**Bước 2 – Khởi động Backend**
 
-```powershell
-docker exec shipment-kafka /opt/kafka/bin/kafka-topics.sh --create --if-not-exists --topic shipper-gps --bootstrap-server localhost:9092 --partitions 1 --replication-factor 1
-```
-
-Kiểm tra topic:
-
-```powershell
-docker exec shipment-kafka /opt/kafka/bin/kafka-topics.sh --list --bootstrap-server localhost:9092
-```
-
-Kết quả cần có:
-
-```text
-shipper-gps
-```
-
-Kafka chạy trong Docker, còn Backend Go chạy trên Windows và kết nối đến broker qua `localhost:9092`.
-
-Khi không cần demo, có thể dừng Kafka bằng:
-
-```powershell
-docker compose stop kafka
-```
-
-Việc dừng Kafka không xóa các vị trí mới nhất đã được lưu trong PostgreSQL.
-
-### 7.3. Chạy Backend
-
-Mở Terminal thứ nhất tại thư mục gốc dự án:
+Mở Terminal mới:
 
 ```powershell
 cd backend
@@ -323,34 +320,21 @@ go test ./...
 go run ./cmd/server
 ```
 
-Khi khởi động, Backend thực hiện:
+Backend chạy mặc định tại:
 
-- Đọc cấu hình từ `backend/.env`.
-- Kết nối PostgreSQL.
-- Tự động migrate các bảng cần thiết.
-- Khởi tạo dữ liệu vai trò và tài khoản Admin ban đầu nếu chưa tồn tại.
-- Khởi động API và tiến trình Kafka Consumer phục vụ GPS.
+```text
+http://localhost:8080
+```
 
-Kiểm tra API bằng trình duyệt:
+Kiểm tra:
 
 ```text
 http://localhost:8080/health
 ```
 
-Kết quả mong đợi:
+**Bước 3 – Khởi động Frontend**
 
-```json
-{
-  "status": "ok",
-  "service": "shipment-admin-api"
-}
-```
-
-Giữ Terminal Backend hoạt động trong suốt quá trình sử dụng.
-
-### 7.4. Chạy Frontend
-
-Mở Terminal thứ hai tại thư mục gốc dự án:
+Mở Terminal thứ hai:
 
 ```powershell
 cd frontend
@@ -359,197 +343,167 @@ npm run build
 npm run dev
 ```
 
-Khi Vite khởi động thành công, truy cập:
+Frontend chạy tại:
 
 ```text
 http://localhost:5173
 ```
 
-Giữ Terminal Frontend hoạt động trong suốt quá trình demo.
+Truy cập địa chỉ trên để sử dụng ShipFlow Admin.
 
----
+## 9. Các trang chức năng
 
-## 8. Kết nối hai máy trong cùng mạng Wi-Fi
+| Đường dẫn | Vai trò | Chức năng |
+|---|---|---|
+| `/login` | Admin, Shipper | Đăng nhập |
+| `/` | Admin | Tổng quan hệ thống |
+| `/shippers` | Admin | Quản lý nhân viên vận chuyển |
+| `/users` | Admin | Quản lý tài khoản |
+| `/roles` | Admin | Quản lý vai trò |
+| `/tracking` | Admin | Theo dõi GPS |
+| `/profile` | Admin | Hồ sơ cá nhân |
+| `/delivery` | Shipper | Danh sách vận đơn |
+| `/delivery/profile` | Shipper | Hồ sơ Shipper |
+| `/delivery/location` | Shipper | Chia sẻ GPS |
 
-Mô hình demo sử dụng laptop chạy Backend làm máy chủ local; máy còn lại truy cập giao diện Admin để xem bản đồ.
+Các tuyến được khai báo trong `frontend/src/App.tsx`. Frontend kiểm soát quyền truy cập giao diện, đồng thời Backend xác thực JWT và vai trò đối với các API tương ứng.
 
-### 8.1. Lấy địa chỉ IPv4 của laptop chạy Backend
+## 10. API Backend
 
-Trên laptop chạy Backend, mở PowerShell:
-
-```powershell
-ipconfig
-```
-
-Tìm mục **IPv4 Address** trong adapter Wi-Fi đang sử dụng. Ví dụ:
+Base URL mặc định:
 
 ```text
-192.168.1.25
+http://localhost:8080/api/v1
 ```
 
-Đây chỉ là địa chỉ ví dụ; hãy sử dụng IP thực tế trên máy.
+### 10.1. Xác thực
 
-### 8.2. Cập nhật CORS
+| Phương thức | Endpoint | Chức năng |
+|---|---|---|
+| POST | `/auth/login` | Đăng nhập |
+| GET | `/auth/me` | Lấy thông tin tài khoản |
 
-Trong `backend/.env`, thêm IP vừa tìm được vào `CORS_ORIGINS`.
+### 10.2. Quản trị viên
 
-Ví dụ:
+| Phương thức | Endpoint | Chức năng |
+|---|---|---|
+| GET | `/admin/dashboard/summary` | Thống kê tổng quan |
+| GET | `/admin/users` | Danh sách tài khoản |
+| POST | `/admin/users` | Tạo tài khoản |
+| PUT | `/admin/users/:id` | Cập nhật tài khoản |
+| PATCH | `/admin/users/:id/status` | Cập nhật trạng thái tài khoản |
+| GET | `/admin/roles` | Danh sách vai trò |
+| GET | `/admin/shippers` | Danh sách Shipper |
+| POST | `/admin/shippers` | Tạo nhân viên vận chuyển |
+| PUT | `/admin/shippers/:id` | Cập nhật nhân viên |
+| PATCH | `/admin/shippers/:id/status` | Khóa/mở khóa nhân viên |
+| DELETE | `/admin/shippers/:id` | Xóa nhân viên theo quy tắc Backend |
+| GET | `/admin/tracking/locations` | Lấy vị trí GPS mới nhất |
+| POST | `/admin/tracking/ws-ticket` | Cấp vé kết nối WebSocket |
 
-```env
-CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://192.168.1.25:5173
-```
+### 10.3. Nhân viên vận chuyển
 
-Thay `192.168.1.25` bằng IP thật. Sau khi sửa `.env`, khởi động lại Backend.
+| Phương thức | Endpoint | Chức năng |
+|---|---|---|
+| POST | `/shipper/location` | Gửi vị trí GPS |
+| GET | `/shipper/profile` | Xem hồ sơ cá nhân |
+| PUT | `/shipper/profile` | Cập nhật hồ sơ |
+| GET | `/shipper/orders` | Xem vận đơn được phân công |
+| PATCH | `/shipper/orders/:id/status` | Cập nhật trạng thái vận đơn |
 
-### 8.3. Mở cổng trên Windows Firewall
+## 11. Quy trình theo dõi GPS
 
-Mở PowerShell bằng quyền **Run as Administrator** trên laptop chạy Backend:
+Chức năng theo dõi GPS được xây dựng nhằm hỗ trợ quản trị viên giám sát vị trí nhân viên vận chuyển.
+
+Quy trình xử lý:
+
+1. Shipper đăng nhập và truy cập trang chia sẻ vị trí.
+2. Trình duyệt yêu cầu quyền truy cập Geolocation.
+3. Frontend lấy tọa độ địa lý và gửi đến Backend qua API có JWT.
+4. Backend kiểm tra thông tin tài khoản và dữ liệu tọa độ.
+5. Backend phát sự kiện GPS vào Kafka topic `shipper-gps`.
+6. Kafka Consumer tiếp nhận sự kiện và cập nhật vị trí mới nhất vào PostgreSQL.
+7. Backend cung cấp dữ liệu cập nhật cho giao diện Admin qua WebSocket.
+8. Admin quan sát vị trí nhân viên trên bản đồ.
+
+**Điều kiện hoạt động:**
+
+- PostgreSQL và Kafka phải hoạt động.
+- Trình duyệt Shipper phải được cấp quyền truy cập vị trí.
+- Tài khoản gửi GPS phải có vai trò Shipper hợp lệ.
+- WebSocket cần có ticket xác thực hợp lệ.
+- OpenStreetMap cần Internet để tải bản đồ nền.
+- Khi sử dụng trên thiết bị khác trong mạng LAN, trình duyệt thường yêu cầu HTTPS để cho phép Geolocation.
+
+## 12. Phân quyền và các quy tắc nghiệp vụ
+
+Hệ thống sử dụng hai vai trò chính:
+
+| Vai trò | Quyền truy cập |
+|---|---|
+| `Admin` | Quản trị tài khoản, nhân viên vận chuyển, vai trò và theo dõi GPS |
+| `Shipper` | Quản lý hồ sơ cá nhân, xem vận đơn được phân công, cập nhật trạng thái và chia sẻ GPS |
+
+Một tài khoản có thể có đồng thời hai vai trò nếu đáp ứng các điều kiện nghiệp vụ.
+
+**Luồng tạo tài khoản Shipper và cấp thêm quyền Admin:**
+
+1. Tạo nhân viên tại trang Quản lý nhân viên vận chuyển.
+2. Hệ thống tạo tài khoản và hồ sơ Shipper, đồng thời gán vai trò Shipper.
+3. Mở trang Quản lý tài khoản.
+4. Chỉnh sửa tài khoản vừa tạo và chọn thêm vai trò Admin, giữ nguyên vai trò Shipper.
+5. Đăng xuất và đăng nhập lại để nhận phiên JWT mới.
+
+Các điều kiện nghiệp vụ quan trọng:
+
+- Tài khoản phải có hồ sơ Shipper trước khi được gán vai trò Shipper.
+- Không thể thu hồi vai trò Shipper khi còn vận đơn chưa hoàn tất.
+- Không thể khóa Shipper khi còn vận đơn chưa hoàn tất.
+- Không thể tự khóa tài khoản hoặc tự thu hồi vai trò Admin của chính tài khoản đang đăng nhập.
+- Không xóa dữ liệu lịch sử vận đơn khi xử lý hồ sơ Shipper.
+
+## 13. Kiểm thử và xử lý lỗi
+
+### 13.1. Kiểm thử Backend
 
 ```powershell
-New-NetFirewallRule -DisplayName "Shipment Frontend LAN 5173" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 5173 -Profile Private
-
-New-NetFirewallRule -DisplayName "Shipment Backend LAN 8080" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 8080 -Profile Private
+cd backend
+go test ./...
 ```
 
-Đặt mạng Wi-Fi Windows ở chế độ **Private** khi phù hợp với mạng demo. Không cần mở cổng Kafka `9092` cho máy Admin vì chỉ Backend kết nối đến Kafka.
+### 13.2. Build Frontend
 
-### 8.4. Truy cập từ hai máy
-
-- **Laptop Shipper:** mở `http://localhost:5173/delivery/location`, đăng nhập tài khoản Shipper và bật chia sẻ GPS.
-- **Máy Admin:** mở `http://<IP-LAN-LAPTOP>:5173/tracking`, đăng nhập tài khoản Admin để xem bản đồ.
-
-Hai máy phải cùng mạng Wi-Fi. Nếu không truy cập được, kiểm tra IP, Firewall và cấu hình cách ly thiết bị (AP/client isolation) trên mạng.
-
-**Lưu ý về quyền GPS:** Trình duyệt thường chỉ cho phép Geolocation trên HTTPS hoặc địa chỉ localhost. Vì vậy, laptop lấy GPS cần mở trang bằng `http://localhost:5173`, không dùng IP LAN để mở trang chia sẻ GPS qua HTTP.
-
----
-
-## 9. Quy trình demo GPS
-
-1. Khởi động PostgreSQL 16 trên Windows và kiểm tra database `shipment_admin`.
-2. Khởi động Kafka bằng Docker; xác nhận topic `shipper-gps` tồn tại.
-3. Chạy Backend Go và Frontend Vite trên laptop Shipper.
-4. Trên laptop Shipper, mở `http://localhost:5173/delivery/location` và đăng nhập tài khoản Shipper.
-5. Nhấn **Bắt đầu chia sẻ GPS** và chọn **Allow/Cho phép** khi trình duyệt yêu cầu quyền định vị.
-6. Trên máy Admin cùng Wi-Fi, mở `http://<IP-LAN-LAPTOP>:5173/tracking` và đăng nhập tài khoản Admin.
-7. Bản đồ nhận vị trí mới thông qua Kafka Consumer và WebSocket.
-8. Khi kết thúc demo, nhấn **Dừng chia sẻ GPS** trên trang Shipper.
-
-### Lưu ý khi lấy GPS bằng laptop Windows
-
-Laptop thông thường không có bộ thu GPS chuyên dụng. Trình duyệt có thể sử dụng vị trí ước lượng từ Wi-Fi hoặc Windows Location Services; độ chính xác phụ thuộc thiết bị và môi trường.
-
-Để demo:
-
-- Bật **Location services** tại Windows Settings → Privacy & security → Location.
-- Cấp quyền vị trí cho trình duyệt.
-- Giữ tab chia sẻ GPS mở trong lúc demo.
-- Có thể dùng Chrome DevTools → More tools → Sensors để mô phỏng tọa độ khi cần trình diễn.
-
----
-
-## 10. API theo dõi GPS
-
-Các API GPS bổ sung sử dụng tiền tố `/api/v1`.
-
-| Method | Endpoint | Quyền truy cập | Chức năng |
-|---|---|---|---|
-| `POST` | `/shipper/location` | Shipper | Gửi tọa độ đã xác thực vào Kafka |
-| `GET` | `/admin/tracking/locations` | Admin | Lấy danh sách vị trí mới nhất |
-| `POST` | `/admin/tracking/ws-ticket` | Admin | Cấp vé WebSocket ngắn hạn, dùng một lần |
-| `GET` | `/admin/tracking/ws?ticket=...` | Vé Admin một lần | Nhận vị trí GPS mới qua WebSocket |
-
-### 10.1. Ví dụ message Kafka
-
-Topic: `shipper-gps`
-
-```json
-{
-  "event": "shipper.location.updated",
-  "shipper_user_id": 17,
-  "shipper_name": "Nguyen Van A",
-  "vehicle_plate": "51A-12345",
-  "area": "Quan 1",
-  "latitude": 21.0285,
-  "longitude": 105.8542,
-  "accuracy_m": 8.5,
-  "speed_mps": 3.2,
-  "heading_deg": 90,
-  "recorded_at": "2026-12-05T21:30:00+07:00",
-  "received_at": "2026-12-05T21:30:01+07:00"
-}
+```powershell
+cd frontend
+npm run build
 ```
 
-Các giá trị trong ví dụ chỉ minh họa cấu trúc message, không phải dữ liệu GPS thực tế.
+### 13.3. Một số lỗi thường gặp
+
+| Lỗi | Nguyên nhân | Cách xử lý |
+|---|---|---|
+| Backend không kết nối PostgreSQL | Sai mật khẩu hoặc database chưa chạy | Kiểm tra PostgreSQL và file `.env` |
+| Không tạo được Admin | Email hoặc mật khẩu không đáp ứng điều kiện | Kiểm tra biến `ADMIN_EMAIL`, `ADMIN_PASSWORD` |
+| Cổng 8080 bị chiếm | Backend khác đang chạy | Kiểm tra tiến trình bằng `netstat -ano` |
+| Cổng 5173 bị chiếm | Vite server khác đang hoạt động | Dừng tiến trình cũ hoặc đổi cổng đồng bộ |
+| Kafka không khởi động | Docker chưa sẵn sàng hoặc cổng bị chiếm | Kiểm tra Docker Desktop và `docker compose ps` |
+| GPS không cập nhật | Kafka chưa hoạt động hoặc chưa cấp quyền vị trí | Kiểm tra Kafka, trình duyệt và log Backend |
+| Bản đồ không hiển thị | Không tải được tile bản đồ | Kiểm tra Internet |
+| Đăng nhập không thành công | Sai thông tin hoặc tài khoản đã tồn tại với mật khẩu khác | Kiểm tra tài khoản và log Backend |
+
+Không xóa database hoặc Docker volume để xử lý lỗi khi chưa xác định rõ nguyên nhân.
+
+## 14. Kết luận
+
+ShipFlow Admin Service cung cấp môi trường quản trị tập trung dành cho nhân viên vận chuyển và cổng làm việc chuyên biệt cho Shipper. Hệ thống hỗ trợ quản lý tài khoản, phân quyền, hồ sơ nhân viên, vận đơn được phân công và theo dõi vị trí GPS.
+
+Việc kết hợp React, TypeScript, Golang, PostgreSQL, Apache Kafka và WebSocket tạo nền tảng cho quá trình xử lý nghiệp vụ và cập nhật dữ liệu vị trí theo thời gian thực. Cấu trúc Frontend – Backend được tổ chức rõ ràng, tạo điều kiện thuận lợi cho việc phát triển, kiểm thử, bảo trì và mở rộng hệ thống.
 
 ---
 
-## 11. Cơ sở dữ liệu và lưu vị trí GPS
-
-PostgreSQL 16 tiếp tục chạy trên Windows tại cổng `5432`, sử dụng database `shipment_admin`.
-
-GORM AutoMigrate bổ sung bảng:
-
-### `shipper_locations`
-
-Lưu vị trí mới nhất của mỗi tài khoản Shipper, gồm các thông tin chính:
-
-- `user_id`: tài khoản Shipper.
-- `latitude`, `longitude`: tọa độ.
-- `accuracy`: độ chính xác vị trí.
-- `speed`: tốc độ di chuyển nếu trình duyệt cung cấp.
-- `heading`: hướng di chuyển nếu trình duyệt cung cấp.
-- Thời điểm thiết bị ghi nhận và thời điểm Backend nhận dữ liệu.
-
-Bảng này lưu vị trí mới nhất theo `user_id`, không tạo bản ghi lịch sử cho từng lần gửi GPS.
-
-Các bảng nghiệp vụ vận đơn, giao nhận và lịch sử trạng thái hiện có tiếp tục được giữ. Đặc biệt, `shipments.shipper_id` tham chiếu `users.user_id`, không phải `shippers.shipper_id`.
-
-Chi tiết ánh xạ các bảng và quan hệ được trình bày trong [`database/ERD_MAPPING.md`](database/ERD_MAPPING.md).
-
----
-
-## 12. Một số lỗi thường gặp
-
-| Hiện tượng | Nguyên nhân cần kiểm tra |
-|---|---|
-| Backend không kết nối PostgreSQL | PostgreSQL 16 chưa chạy; sai `DB_PORT`, `DB_PASSWORD` hoặc database |
-| Báo database `shipment_admin` không tồn tại | Tạo database trong pgAdmin, Owner `postgres`; không xóa database cũ |
-| Backend báo thiếu `JWT_SECRET` | Kiểm tra `backend/.env`; secret phải có ít nhất 32 ký tự |
-| Kafka không kết nối | Kiểm tra `docker compose ps`, `docker logs shipment-kafka` và cổng `9092` |
-| GPS không được hỗ trợ | Mở trang GPS bằng `http://localhost:5173`, cấp quyền Location |
-| GPS trả lỗi 503 | Kafka phải hoạt động, topic `shipper-gps` phải tồn tại và cấu hình broker chính xác |
-| Máy Admin không mở được Frontend | Kiểm tra IP laptop, hai máy cùng Wi-Fi, Vite lắng nghe `0.0.0.0` và Firewall |
-| API bị lỗi CORS | Bổ sung đúng origin `http://<IP-LAN>:5173` vào `CORS_ORIGINS`, sau đó khởi động lại Backend |
-| Bản đồ chưa có marker | Kiểm tra Shipper đã bật GPS, Backend nhận được request và Kafka Consumer đọc được topic |
-| Bản đồ nền trống | Kiểm tra Internet vì tile OpenStreetMap được tải trực tuyến |
-| Frontend báo thiếu script `build` | Kiểm tra `frontend/package.json` có khai báo script `build` và các file cấu hình Vite/TypeScript |
-
----
-
-## 13. Bảo toàn các chức năng hiện có
-
-Phần GPS được bổ sung bằng API và trang chức năng riêng. Các chức năng hiện có tiếp tục được sử dụng:
-
-- Đăng nhập và xác thực tài khoản.
-- Quản lý tài khoản Admin/Shipper.
-- Quản lý hồ sơ nhân viên vận chuyển.
-- Quản lý vai trò.
-- Xem hồ sơ cá nhân Shipper.
-- Xem danh sách vận đơn được phân công.
-- Cập nhật trạng thái giao hàng và lịch sử thao tác.
-
-Việc bổ sung theo dõi GPS không làm thay đổi nguyên tắc phân quyền Shipper hoặc quy trình trạng thái vận đơn hiện có.
-
----
-
-## 14. Thông tin đồ án
-
-**Tên đồ án:** HỆ THỐNG QUẢN LÝ VẬN ĐƠN
-
-- **Frontend:** React, TypeScript, Vite, Ant Design, Leaflet.
-- **Backend:** Go, Gin, GORM, JWT.
-- **Streaming:** Apache Kafka, WebSocket.
-- **Database:** PostgreSQL 16.
-
-**Mục tiêu:** Xây dựng hệ thống hỗ trợ quản lý tài khoản và nhân viên vận chuyển, đồng thời ứng dụng Kafka và WebSocket để truyền, xử lý và hiển thị vị trí GPS của Shipper theo thời gian thực trong môi trường chạy local.
+**Tên dự án:** ShipFlow Admin Service  
+**Phạm vi:** Quản trị nhân viên vận chuyển và cổng làm việc Shipper  
+**Frontend:** React, TypeScript, Vite, Ant Design  
+**Backend:** Golang, Gin, GORM  
+**Database:** PostgreSQL 16  
+**GPS Realtime:** Apache Kafka, WebSocket

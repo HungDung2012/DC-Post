@@ -1,48 +1,72 @@
-import { Layout, Button, Space, Typography, Avatar, Dropdown } from 'antd'
-import { CarOutlined, LogoutOutlined, UserOutlined, EnvironmentOutlined, DownOutlined, ContainerOutlined } from '@ant-design/icons'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Layout, Button, Space, Typography, Avatar, Tag } from 'antd'
+import { CarOutlined, LogoutOutlined, UserOutlined, EnvironmentOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
+import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 
 const { Header, Content } = Layout
 
+function ShipFlowMark() {
+  return <span className="shipflow-mark" aria-hidden="true"><i /><i /><i /></span>
+}
+
 export default function ShipperLayout() {
   const { user, logout } = useAuth()
   const location = useLocation()
-  const navigate = useNavigate()
-  const currentTitle = location.pathname.endsWith('/profile') ? 'Hồ sơ cá nhân' : location.pathname.endsWith('/location') ? 'Chia sẻ vị trí GPS' : 'Đơn hàng được phân công'
-  const initials = (user?.full_name || 'NV').trim().split(/\s+/).slice(-2).map(part => part[0]).join('').toUpperCase()
+  const currentTitle = location.pathname.endsWith('/profile')
+    ? 'Hồ sơ cá nhân'
+    : location.pathname.endsWith('/location')
+      ? 'Chia sẻ vị trí GPS'
+      : 'Đơn hàng được phân công'
 
   return (
-    <Layout className="app-shell shipper-shell">
-      <Header className="app-header shipper-header">
-        <NavLink to="/delivery" className="brand" aria-label="Danh sách đơn hàng">
-          <div className="brand-mark brand-mark-image"><img src="/ptit-logo-transparent.png" alt="PTIT" /></div>
-          <div className="brand-copy"><div className="brand-subtitle">PTIT · SHIPMENT MANAGEMENT</div><div className="brand-title">Hệ thống Quản lý Vận đơn</div></div>
+    <Layout className="shipper-shell">
+      <div className="shipper-announcement">
+        <span className="announcement-dot" /> Giao hàng đáng tin cậy, kết nối mọi hành trình <span className="announcement-divider">·</span> Cổng làm việc ShipFlow
+      </div>
+      <Header className="shipper-header">
+        <NavLink to="/delivery" className="shipper-brand" aria-label="Cổng làm việc ShipFlow">
+          <ShipFlowMark />
+          <span>ship<span>flow</span></span>
+          <Tag bordered={false}>NHÂN VIÊN</Tag>
         </NavLink>
-        <div className="header-context shipper-context"><span className="header-context-dot" /> KHU VỰC NHÂN VIÊN</div>
-        <Space size={12} className="shipper-header-actions">
-          <Dropdown trigger={['click']} menu={{ items: [
-            { key: 'profile', icon: <UserOutlined />, label: 'Hồ sơ cá nhân', onClick: () => navigate('/delivery/profile') },
-            { type: 'divider' },
-            { key: 'logout', icon: <LogoutOutlined />, label: 'Đăng xuất', danger: true, onClick: logout }
-          ] }}>
-            <Button className="profile-trigger"><Avatar size={30} className="profile-avatar">{initials}</Avatar><span className="profile-trigger-copy"><strong>{user?.full_name}</strong><small>Nhân viên vận chuyển</small></span><DownOutlined className="profile-arrow" /></Button>
-          </Dropdown>
-        </Space>
-      </Header>
-      <Content className="shipper-content">
-        <div className="shipper-welcome-strip">
-          <div><span className="shipper-kicker">KHU VỰC LÀM VIỆC</span><Typography.Title level={3}>{currentTitle}</Typography.Title><Typography.Text type="secondary">Xin chào, {user?.full_name || 'Nhân viên vận chuyển'}</Typography.Text></div>
-          <div className="shipper-strip-mark"><ContainerOutlined /></div>
+        <div className="shipper-header-right">
+          <div className="shipper-identity">
+            <Avatar size={38} icon={<UserOutlined />} />
+            <span><strong>{user?.full_name || 'Nhân viên vận chuyển'}</strong><small>Nhân viên vận chuyển</small></span>
+          </div>
+          <Button icon={<LogoutOutlined />} onClick={logout} className="shipper-logout">Đăng xuất</Button>
         </div>
-        <nav className="shipper-nav">
-          <NavLink to="/delivery" end className={({ isActive }) => isActive ? 'shipper-nav-link active' : 'shipper-nav-link'}><CarOutlined /> Đơn hàng được phân công</NavLink>
-          <NavLink to="/delivery/profile" className={({ isActive }) => isActive ? 'shipper-nav-link active' : 'shipper-nav-link'}><UserOutlined /> Hồ sơ cá nhân</NavLink>
-          <NavLink to="/delivery/location" className={({ isActive }) => isActive ? 'shipper-nav-link active' : 'shipper-nav-link'}><EnvironmentOutlined /> Chia sẻ vị trí GPS</NavLink>
+      </Header>
+
+      <Content className="shipper-content">
+        <section className="shipper-welcome-banner">
+          <div className="shipper-welcome-copy">
+            <span className="shipper-welcome-kicker"><SafetyCertificateOutlined /> CỔNG LÀM VIỆC SHIPPER</span>
+            <Typography.Title level={2}>Chào {user?.full_name?.split(' ').slice(-1)[0] || 'bạn'}, sẵn sàng cho hành trình hôm nay?</Typography.Title>
+            <Typography.Paragraph>Quản lý đơn được phân công, cập nhật tiến trình giao hàng và chủ động chia sẻ vị trí của bạn.</Typography.Paragraph>
+          </div>
+          <div className="shipper-welcome-photo" aria-hidden="true" />
+          <div className="shipper-welcome-stamp"><span className="stamp-dot" /> Hành trình an toàn</div>
+        </section>
+
+        <nav className="shipper-nav" aria-label="Danh mục Shipper">
+          <NavLink to="/delivery" end className={({ isActive }) => isActive ? 'shipper-nav-link active' : 'shipper-nav-link'}>
+            <CarOutlined /> Đơn hàng được phân công
+          </NavLink>
+          <NavLink to="/delivery/profile" className={({ isActive }) => isActive ? 'shipper-nav-link active' : 'shipper-nav-link'}>
+            <UserOutlined /> Hồ sơ cá nhân
+          </NavLink>
+          <NavLink to="/delivery/location" className={({ isActive }) => isActive ? 'shipper-nav-link active' : 'shipper-nav-link'}>
+            <EnvironmentOutlined /> Chia sẻ vị trí GPS
+          </NavLink>
         </nav>
-        <div className="workspace-breadcrumb"><span>Nhân viên vận chuyển</span><b>/</b><strong>{currentTitle}</strong></div>
-        <Outlet />
-        <footer className="app-footer"><span>PTIT</span><i /> Hệ thống Quản lý Vận đơn <i /> Khu vực nhân viên</footer>
+
+        <div className="content-topline shipper-content-topline">
+          <div className="content-breadcrumb"><span>ShipFlow</span><span className="breadcrumb-slash">/</span><strong>{currentTitle}</strong></div>
+          <Tag bordered={false} className="workspace-status"><span className="status-pulse" /> Khu vực cá nhân</Tag>
+        </div>
+        <div className="shipper-page-content"><Outlet /></div>
+        <footer className="shipper-footer"><span>ship<span>flow</span></span><small>Mỗi hành trình đều bắt đầu từ sự tận tâm.</small></footer>
       </Content>
     </Layout>
   )

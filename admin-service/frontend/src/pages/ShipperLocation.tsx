@@ -120,7 +120,6 @@ export default function ShipperLocation() {
   return <div className="page-stack">
     <div className="page-heading">
       <div>
-        <span className="section-kicker">ĐỊNH VỊ NHÂN VIÊN</span>
         <Typography.Title level={2}>Chia sẻ vị trí GPS</Typography.Title>
         <Typography.Text type="secondary">Gửi vị trí laptop về hệ thống qua Kafka để Admin theo dõi trên bản đồ.</Typography.Text>
       </div>
@@ -154,8 +153,8 @@ export default function ShipperLocation() {
 
     <Card className="content-card" title="Thông tin vị trí mới nhất">
       {position ? <div className="gps-detail-grid">
-        <div><span>Latitude</span><strong>{position.latitude.toFixed(7)}</strong></div>
-        <div><span>Longitude</span><strong>{position.longitude.toFixed(7)}</strong></div>
+        <div><span>Vĩ độ</span><strong>{position.latitude.toFixed(7)}</strong></div>
+        <div><span>Kinh độ</span><strong>{position.longitude.toFixed(7)}</strong></div>
         <div><span>Tốc độ</span><strong>{position.speed === null ? 'Không có dữ liệu' : `${(position.speed * 3.6).toFixed(1)} km/h`}</strong></div>
         <div><span>Hướng di chuyển</span><strong>{position.heading === null ? 'Không có dữ liệu' : `${Math.round(position.heading)}°`}</strong></div>
         <div><span>Thời điểm lấy GPS</span><strong>{new Date(position.timestamp).toLocaleString('vi-VN')}</strong></div>

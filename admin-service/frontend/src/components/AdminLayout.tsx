@@ -1,113 +1,270 @@
-import { Layout, Menu, Dropdown, Typography, Space, Button, Drawer, Input, Tooltip, Avatar } from 'antd'
+import { useEffect, useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
+import {
+  Avatar,
+  Button,
+  Drawer,
+  Dropdown,
+  Input,
+  Layout,
+  Menu,
+  Space,
+  Tag,
+  Tooltip,
+  Typography,
+} from 'antd'
 import type { MenuProps } from 'antd'
 import {
-  HomeOutlined, UserOutlined, TeamOutlined, CarOutlined, SafetyCertificateOutlined,
-  EnvironmentOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined,
-  DownOutlined, SearchOutlined, SettingOutlined, AppstoreOutlined
+  AppstoreOutlined,
+  CarOutlined,
+  ClockCircleOutlined,
+  EnvironmentOutlined,
+  LogoutOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
+  SearchOutlined,
+  SafetyCertificateOutlined,
+  TeamOutlined,
+  UserOutlined,
+  ReloadOutlined,
+  CloseOutlined,
 } from '@ant-design/icons'
-import { useMemo, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 
 const { Sider, Header, Content } = Layout
-const groups = [
-  { label: 'TỔNG QUAN', items: [{ key: '/', icon: <HomeOutlined />, label: 'Tổng quan' }] },
-  { label: 'QUẢN LÝ HỆ THỐNG', items: [
-    { key: '/shippers', icon: <CarOutlined />, label: 'Nhân viên vận chuyển' },
-    { key: '/users', icon: <TeamOutlined />, label: 'Quản lý tài khoản' },
-    { key: '/roles', icon: <SafetyCertificateOutlined />, label: 'Phân quyền Shipper' },
-    { key: '/tracking', icon: <EnvironmentOutlined />, label: 'Theo dõi GPS' }
-  ] },
-  { label: 'CÁ NHÂN', items: [{ key: '/profile', icon: <UserOutlined />, label: 'Tài khoản của tôi' }] }
+
+type NavItem = { key: string; label: string; icon: ReactNode }
+type NavGroup = { label: string; items: NavItem[] }
+
+const groups: NavGroup[] = [
+  { label: 'KHÔNG GIAN LÀM VIỆC', items: [{ key: '/', icon: <AppstoreOutlined />, label: 'Tổng quan' }] },
+  {
+    label: 'QUẢN LÝ NHÂN SỰ',
+    items: [
+      { key: '/shippers', icon: <CarOutlined />, label: 'Nhân viên vận chuyển' },
+      { key: '/users', icon: <TeamOutlined />, label: 'Quản lý tài khoản' },
+      { key: '/roles', icon: <SafetyCertificateOutlined />, label: 'Phân quyền Shipper' },
+      { key: '/tracking', icon: <EnvironmentOutlined />, label: 'Theo dõi GPS' },
+    ],
+  },
+  { label: 'CÁ NHÂN', items: [{ key: '/profile', icon: <UserOutlined />, label: 'Tài khoản của tôi' }] },
 ]
-const links = groups.flatMap(group => group.items)
+
+const allLinks = groups.flatMap(group => group.items)
+const titleByPath: Record<string, string> = Object.fromEntries(allLinks.map(item => [item.key, item.label]))
+
+function ShipFlowMark() {
+  return <span className="shipflow-mark" aria-hidden="true"><i /><i /><i /></span>
+}
+
+function Brand({ compact = false }: { compact?: boolean }) {
+  return (
+    <div className={`shipflow-brand ${compact ? 'shipflow-brand-compact' : ''}`}>
+      <ShipFlowMark />
+      <span className="shipflow-brand-word">ship<span>flow</span></span>
+    </div>
+  )
+}
+
+function SidebarContent({
+  selected,
+  collapsed,
+  onNavigate,
+  onClose,
+}: {
+  selected: string
+  collapsed: boolean
+  onNavigate?: () => void
+  onClose?: () => void
+}) {
+  const items: MenuProps['items'] = groups.map(group => ({
+    type: 'group' as const,
+    label: group.label,
+    key: group.label,
+    children: group.items.map(item => ({
+      key: item.key,
+      icon: item.icon,
+      label: <NavLink to={item.key} onClick={onNavigate}>{item.label}</NavLink>,
+    })),
+  }))
+
+  return (
+    <div className="sidebar-inner">
+      <div className="sidebar-brand-area">
+        <div className="sidebar-brand-row"><Brand />{onClose && <Button type="text" className="sidebar-close-button" icon={<CloseOutlined />} onClick={onClose} aria-label="Đóng danh mục" />}</div>
+        {!collapsed && <div className="sidebar-brand-caption">QUẢN TRỊ VẬN HÀNH</div>}
+      </div>
+      <Menu
+        mode="inline"
+        theme="dark"
+        selectedKeys={[selected]}
+        items={items}
+        inlineCollapsed={collapsed}
+        className="side-menu"
+      />
+      {!collapsed && (
+        <div className="sidebar-bottom">
+          <div className="sidebar-security-icon"><SafetyCertificateOutlined /></div>
+          <div>
+            <strong>Không gian bảo mật</strong>
+            <span>Quyền truy cập được kiểm soát</span>
+          </div>
+          <span className="sidebar-live-dot" />
+        </div>
+      )}
+    </div>
+  )
+}
 
 export default function AdminLayout() {
   const [collapsed, setCollapsed] = useState(false)
-  const [mobile, setMobile] = useState(false)
-  const [drawer, setDrawer] = useState(false)
+  const [isMobile, setIsMobile] = useState(window.innerWidth < 992)
+  const [drawerOpen, setDrawerOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [search, setSearch] = useState('')
   const { user, logout } = useAuth()
   const location = useLocation()
   const navigate = useNavigate()
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 991px)')
+    const update = () => setIsMobile(media.matches)
+    update()
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
+
   const selected = location.pathname === '/' ? '/' : `/${location.pathname.split('/')[1]}`
-  const current = links.find(item => item.key === selected)?.label || 'Quản trị'
-  const initials = (user?.full_name || 'QT').trim().split(/\s+/).slice(-2).map(part => part[0]).join('').toUpperCase()
-  const today = useMemo(() => new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date()), [])
+  const currentTitle = titleByPath[selected] || 'Quản trị hệ thống'
+  const roleLabel = user?.roles?.some(role => role.role_name === 'Admin') ? 'Quản trị viên' : 'Nhân viên'
+  const dateLabel = new Intl.DateTimeFormat('vi-VN', {
+    weekday: 'long', day: '2-digit', month: 'long', year: 'numeric',
+  }).format(new Date())
 
-  const menu: MenuProps['items'] = groups.map(group => ({
-    type: 'group', label: group.label, key: group.label,
-    children: group.items.map(item => ({
-      key: item.key, icon: item.icon,
-      label: <NavLink to={item.key} onClick={() => setDrawer(false)}>{item.label}</NavLink>
-    }))
-  }))
+  const filteredLinks = useMemo(() => allLinks.filter(item =>
+    item.label.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi')),
+  ), [search])
 
-  const sidebar = <>
-    <div className="sider-section-label">DANH MỤC</div>
-    <Menu mode="inline" theme="light" selectedKeys={[selected]} items={menu} className="side-menu" inlineCollapsed={!mobile && collapsed} />
-    {!collapsed && <div className="sider-bottom-card">
-      <div className="sider-bottom-icon"><AppstoreOutlined /></div>
-      <div><strong>Không gian quản trị</strong><span>Quản lý tập trung</span></div>
-      <span className="sider-online-dot" />
-    </div>}
-  </>
+  const profileMenu: MenuProps['items'] = [
+    { key: 'profile', icon: <UserOutlined />, label: 'Thông tin tài khoản' },
+    { type: 'divider' },
+    { key: 'logout', icon: <LogoutOutlined />, label: 'Đăng xuất', danger: true },
+  ]
 
-  return <Layout className="app-shell redesigned-shell">
-    <Header className="app-header">
-      <div className="header-left">
-        <NavLink to="/" className="brand" aria-label="Trang tổng quan">
-          <div className="brand-mark brand-mark-image"><img src="/ptit-logo-transparent.png" alt="PTIT" /></div>
-          <div className="brand-copy"><div className="brand-subtitle">PTIT · SHIPMENT MANAGEMENT</div><div className="brand-title">Hệ thống Quản lý Vận đơn</div></div>
-        </NavLink>
-        <Tooltip title="Thu gọn / mở menu"><Button type="text" className="collapse-btn" aria-label="Thu gọn hoặc mở menu" icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />} onClick={() => mobile ? setDrawer(value => !value) : setCollapsed(value => !value)} /></Tooltip>
-      </div>
+  const handleProfileMenu: MenuProps['onClick'] = ({ key }) => {
+    if (key === 'profile') navigate('/profile')
+    if (key === 'logout') logout()
+  }
 
-      <div className="header-context"><span className="header-context-dot" /> <span>KHÔNG GIAN QUẢN TRỊ</span></div>
+  const navigateTo = (path: string) => {
+    navigate(path)
+    setSearchOpen(false)
+    setDrawerOpen(false)
+  }
 
-      <Space size={12} className="header-actions">
-        <span className="header-date">{today}</span>
-        <Tooltip title="Tìm chức năng"><Button type="text" aria-label="Tìm chức năng" className="header-icon" icon={<SearchOutlined />} onClick={() => { setSearch(''); setSearchOpen(true) }} /></Tooltip>
-        <Dropdown trigger={['click']} menu={{ items: [
-          { key: 'profile', icon: <UserOutlined />, label: 'Thông tin tài khoản', onClick: () => navigate('/profile') },
-          { key: 'settings', icon: <SettingOutlined />, label: 'Quản lý tài khoản', onClick: () => navigate('/users') },
-          { type: 'divider' },
-          { key: 'logout', icon: <LogoutOutlined />, label: 'Đăng xuất', danger: true, onClick: logout }
-        ] }}>
-          <Button className="profile-trigger">
-            <Avatar size={30} className="profile-avatar">{initials}</Avatar>
-            <span className="profile-trigger-copy"><strong>{user?.full_name || 'Quản trị viên'}</strong><small>Quản trị viên</small></span>
-            <DownOutlined className="profile-arrow" />
-          </Button>
-        </Dropdown>
-      </Space>
-    </Header>
-
-    <Layout hasSider className="workspace">
-      <Sider theme="light" width={258} collapsedWidth={76} collapsed={collapsed} breakpoint="lg" onBreakpoint={broken => { setMobile(broken); setCollapsed(broken); if (!broken) setDrawer(false) }} trigger={null} className={`app-sider ${mobile ? 'mobile-sider' : ''}`}>
-        <div className="sider-intro"><span className="sider-intro-kicker">MENU CHÍNH</span><strong>Điều hướng</strong></div>
-        {sidebar}
-        {!collapsed && <div className="sider-version">PTIT SHIPMENT · LOCAL SYSTEM <span>v1.0</span></div>}
+  return (
+    <Layout className="app-shell">
+      <Sider
+        width={264}
+        collapsedWidth={82}
+        collapsed={collapsed}
+        trigger={null}
+        className={`app-sider ${isMobile ? 'app-sider-mobile-hidden' : ''}`}
+      >
+        <SidebarContent selected={selected} collapsed={collapsed} />
       </Sider>
-      <Layout className="main-workspace">
-        <Content className="page-content">
-          <div className="workspace-breadcrumb"><span>Quản trị hệ thống</span><b>/</b><strong>{current}</strong></div>
-          <Outlet />
-        </Content>
-        <footer className="app-footer"><span>PTIT</span><i /> Hệ thống Quản lý Vận đơn <i /> Phân hệ quản trị</footer>
-      </Layout>
-    </Layout>
 
-    <Drawer title="Điều hướng hệ thống" placement="left" width={290} open={mobile && drawer} onClose={() => setDrawer(false)} className="mobile-menu-drawer">
-      {sidebar}
-    </Drawer>
-    <Drawer title="Tìm chức năng" width={400} open={searchOpen} onClose={() => setSearchOpen(false)}>
-      <Input autoFocus prefix={<SearchOutlined />} placeholder="Nhập tên chức năng..." value={search} onChange={event => setSearch(event.target.value)} />
-      <div className="quick-search-results">
-        {links.filter(item => item.label.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi'))).map(item => <Button key={item.key} block type="text" icon={item.icon} onClick={() => { navigate(item.key); setSearchOpen(false) }}>{item.label}</Button>)}
-        {!links.some(item => item.label.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi'))) && <Typography.Text type="secondary">Không tìm thấy chức năng phù hợp.</Typography.Text>}
-      </div>
-    </Drawer>
-  </Layout>
+      <Layout className="main-column">
+        <Header className="app-header">
+          <div className="header-leading">
+            <Tooltip title={isMobile ? 'Mở danh mục' : collapsed ? 'Mở rộng danh mục' : 'Thu gọn danh mục'}>
+              <Button
+                type="text"
+                className="header-menu-toggle"
+                icon={isMobile ? <MenuUnfoldOutlined /> : collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+                onClick={() => isMobile ? setDrawerOpen(true) : setCollapsed(value => !value)}
+                aria-label="Mở hoặc thu gọn danh mục"
+              />
+            </Tooltip>
+            <div className="header-page-context">
+              <span className="header-overline">SHIPFLOW / QUẢN TRỊ</span>
+              <strong>{currentTitle}</strong>
+            </div>
+          </div>
+
+          <div className="header-trailing">
+            <div className="header-date"><ClockCircleOutlined /><span>{dateLabel}</span></div>
+            <Tooltip title="Tìm chức năng">
+              <Button className="header-search" icon={<SearchOutlined />} onClick={() => { setSearch(''); setSearchOpen(true) }} aria-label="Tìm chức năng" />
+            </Tooltip>
+            <Tooltip title="Làm mới trang">
+              <Button className="header-refresh" icon={<ReloadOutlined />} onClick={() => window.location.reload()} aria-label="Làm mới trang" />
+            </Tooltip>
+            <div className="header-user-divider" />
+            <Dropdown menu={{ items: profileMenu, onClick: handleProfileMenu }} trigger={['click']} placement="bottomRight">
+              <button type="button" className="header-user-button">
+                <Avatar size={40} className="header-avatar" icon={<UserOutlined />} />
+                <span className="header-user-copy">
+                  <strong>{user?.full_name || 'Quản trị viên'}</strong>
+                  <small>{roleLabel}</small>
+                </span>
+                <span className="header-user-chevron">⌄</span>
+              </button>
+            </Dropdown>
+          </div>
+        </Header>
+
+        <Content className="main-workspace">
+          <div className="content-topline">
+            <div className="content-breadcrumb"><span>ShipFlow</span><span className="breadcrumb-slash">/</span><strong>{currentTitle}</strong></div>
+            <Tag bordered={false} className="workspace-status"><span className="status-pulse" /> Không gian quản trị</Tag>
+          </div>
+          <div className="page-content"><Outlet /></div>
+          <footer className="app-footer">
+            <Brand compact />
+            <span>Quản lý nhân sự vận chuyển · {new Date().getFullYear()}</span>
+          </footer>
+        </Content>
+      </Layout>
+
+      <Drawer
+        placement="left"
+        width={286}
+        open={isMobile && drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        closeIcon={<CloseOutlined />}
+        className="shipflow-mobile-drawer"
+        styles={{ body: { padding: 0, background: '#0B1F3A' }, header: { display: 'none' } }}
+      >
+        <SidebarContent selected={selected} collapsed={false} onNavigate={() => setDrawerOpen(false)} onClose={() => setDrawerOpen(false)} />
+      </Drawer>
+
+      <Drawer
+        title={<Space><SearchOutlined /> Tìm chức năng</Space>}
+        width={390}
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        className="quick-search-drawer"
+      >
+        <Input
+          autoFocus
+          size="large"
+          prefix={<SearchOutlined />}
+          placeholder="Bạn muốn tìm chức năng nào?"
+          value={search}
+          onChange={event => setSearch(event.target.value)}
+          allowClear
+        />
+        <div className="quick-search-results">
+          {filteredLinks.map(item => (
+            <Button key={item.key} block type="text" icon={item.icon} onClick={() => navigateTo(item.key)}>
+              {item.label}
+            </Button>
+          ))}
+          {!filteredLinks.length && <Typography.Text type="secondary">Không tìm thấy chức năng phù hợp.</Typography.Text>}
+        </div>
+      </Drawer>
+    </Layout>
+  )
 }

@@ -1,8 +1,14 @@
-import { useEffect, useState } from 'react'
-import { Alert, Button, Card, Col, Row, Spin, Statistic, Typography } from 'antd'
+import { useEffect, useMemo, useState } from 'react'
+import { Alert, Button, Card, Col, Progress, Row, Spin, Statistic, Typography } from 'antd'
 import {
-  UserOutlined, TeamOutlined, CarOutlined, LockOutlined, ReloadOutlined,
-  EnvironmentOutlined, ArrowRightOutlined, SafetyCertificateOutlined, SettingOutlined
+  ArrowRightOutlined,
+  CarOutlined,
+  EnvironmentOutlined,
+  LockOutlined,
+  ReloadOutlined,
+  SafetyCertificateOutlined,
+  TeamOutlined,
+  UserOutlined,
 } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
@@ -24,62 +30,107 @@ export default function Dashboard() {
       setError('')
     } catch (requestError: any) {
       setError(requestError.response?.data?.message || 'Không tải được dữ liệu tổng quan')
-    } finally { setLoading(false) }
+    } finally {
+      setLoading(false)
+    }
   }
 
   useEffect(() => { void load() }, [])
 
+  const activeRate = useMemo(() => {
+    if (!data?.shippers) return 0
+    return Math.min(100, Math.round((data.active_shippers / data.shippers) * 100))
+  }, [data])
+
   const cards = data ? [
-    { title: 'Tài khoản', note: 'Trong hệ thống', value: data.users, icon: <UserOutlined />, tone: 'blue', index: '01' },
-    { title: 'Nhân viên vận chuyển', note: 'Hồ sơ đã tạo', value: data.shippers, icon: <CarOutlined />, tone: 'orange', index: '02' },
-    { title: 'Đang hoạt động', note: 'Shipper hiện tại', value: data.active_shippers, icon: <TeamOutlined />, tone: 'green', index: '03' },
-    { title: 'Tài khoản bị khóa', note: 'Cần kiểm tra', value: data.inactive_accounts, icon: <LockOutlined />, tone: 'red', index: '04' }
+    { title: 'Tài khoản hệ thống', value: data.users, icon: <UserOutlined />, tone: 'blue', note: 'Tài khoản trong phạm vi quản lý' },
+    { title: 'Nhân viên vận chuyển', value: data.shippers, icon: <CarOutlined />, tone: 'violet', note: 'Hồ sơ Shipper đã tạo' },
+    { title: 'Đang hoạt động', value: data.active_shippers, icon: <TeamOutlined />, tone: 'green', note: 'Shipper có trạng thái hoạt động' },
+    { title: 'Tài khoản bị khóa', value: data.inactive_accounts, icon: <LockOutlined />, tone: 'amber', note: 'Tài khoản hiện không hoạt động' },
   ] : []
 
-  return <div className="page-stack dashboard-page">
-    <div className="page-heading dashboard-heading">
-      <div><span className="section-kicker">TỔNG QUAN HỆ THỐNG</span><Typography.Title level={2}>Bảng điều khiển</Typography.Title><Typography.Text type="secondary">Theo dõi nhanh tình hình tài khoản và nhân viên vận chuyển.</Typography.Text></div>
-      <Button className="refresh-button" icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>Làm mới dữ liệu</Button>
-    </div>
+  const today = new Intl.DateTimeFormat('vi-VN', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' }).format(new Date())
 
-    <section className="dashboard-hero">
-      <div className="dashboard-hero-copy">
-        <span className="dashboard-hero-kicker"><span /> KHÔNG GIAN QUẢN TRỊ</span>
-        <h2>Xin chào, {user?.full_name || 'Quản trị viên'}!</h2>
-        <p>Mọi thông tin nhân sự và tài khoản vận chuyển được quản lý tại một nơi.</p>
-        <div className="dashboard-hero-actions">
-          <Link to="/shippers"><Button type="primary" size="large">Quản lý nhân viên <ArrowRightOutlined /></Button></Link>
-          <Link to="/tracking" className="dashboard-text-link">Mở bản đồ GPS <EnvironmentOutlined /></Link>
+  return (
+    <div className="page-stack dashboard-page">
+      <div className="page-heading dashboard-page-heading">
+        <div>
+          <span className="section-kicker">SHIPFLOW · TRUNG TÂM ĐIỀU HÀNH</span>
+          <Typography.Title level={2}>Tổng quan quản trị</Typography.Title>
+          <Typography.Text type="secondary">Xin chào {user?.full_name || 'Quản trị viên'}, đây là bức tranh tổng thể về nhân sự vận chuyển của bạn.</Typography.Text>
+        </div>
+        <div className="dashboard-heading-actions">
+          <span className="date-chip">{today}</span>
+          <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>Làm mới</Button>
         </div>
       </div>
-      <div className="dashboard-hero-art" aria-hidden="true">
-        <div className="hero-art-circle hero-art-circle-one" /><div className="hero-art-circle hero-art-circle-two" />
-        <div className="hero-route"><span /><i /><b /></div>
-        <div className="hero-art-card"><div className="hero-art-card-top"><span className="hero-art-mini-icon"><CarOutlined /></span><span className="hero-live-dot" /></div><strong>SHIPMENT</strong><small>Quản lý vận đơn</small><div className="hero-art-progress"><i /></div></div>
-        <div className="hero-art-pin"><EnvironmentOutlined /></div>
+
+      <section className="dashboard-hero">
+        <div className="dashboard-hero-copy">
+          <span className="dashboard-hero-eyebrow"><i /> SHIPFLOW · ĐỒNG HÀNH CÙNG BẠN</span>
+          <h1>Gửi trọn niềm tin.<br /><span>Quản lý mỗi hành trình.</span></h1>
+          <p>Quản lý đội ngũ vận chuyển, tài khoản và quyền truy cập trên một không gian điều hành thống nhất.</p>
+          <div className="dashboard-hero-actions">
+            <Link to="/shippers"><Button type="primary" size="large">Quản lý nhân viên <ArrowRightOutlined /></Button></Link>
+            <Link to="/tracking"><Button size="large" className="hero-secondary-button"><EnvironmentOutlined /> Theo dõi GPS</Button></Link>
+          </div>
+          <div className="dashboard-hero-footnote"><SafetyCertificateOutlined /> Dữ liệu được bảo vệ theo vai trò truy cập</div>
+        </div>
+        <div className="dashboard-hero-photo" aria-hidden="true" />
+        <div className="dashboard-hero-floating">
+          <span className="floating-icon"><CarOutlined /></span>
+          <span><strong>Vận hành nhân sự</strong><small>Thông tin trong tầm tay</small></span>
+          <i />
+        </div>
+      </section>
+
+      {error && <Alert type="error" showIcon message={error} />}
+
+      <div className="section-heading-row">
+        <div><span className="section-kicker">TỔNG HỢP DỮ LIỆU</span><Typography.Title level={4}>Chỉ số nhân sự</Typography.Title></div>
+        <span className="live-data-label"><span /> Số liệu từ hệ thống</span>
       </div>
-      <div className="dashboard-hero-watermark">PTIT</div>
-    </section>
 
-    {error && <Alert type="error" showIcon message={error} />}
-    <div className="section-heading-row"><div><span className="section-kicker">SỐ LIỆU HIỆN TẠI</span><h3>Thông tin tổng hợp</h3></div><span className="section-side-note">Cập nhật từ cơ sở dữ liệu</span></div>
-    {loading && !data ? <div className="loading-panel"><Spin size="large" /></div> : data && <Row gutter={[18, 18]} className="dashboard-stats">
-      {cards.map(card => <Col xs={12} xl={6} key={card.title}>
-        <Card className={`stat-card stat-card-${card.tone}`} bordered={false}>
-          <div className="stat-card-head"><span className="stat-index">{card.index}</span><span className="stat-icon"><span>{card.icon}</span></span></div>
-          <Statistic title={card.title} value={card.value} />
-          <div className="stat-card-foot"><span>{card.note}</span><span className="stat-foot-line" /></div>
-        </Card>
-      </Col>)}
-    </Row>}
+      {loading && !data ? <div className="loading-panel"><Spin size="large" /></div> : data && (
+        <Row gutter={[18, 18]} className="dashboard-stat-grid">
+          {cards.map(card => (
+            <Col xs={24} sm={12} xl={6} key={card.title}>
+              <Card bordered={false} className={`stat-card stat-card-${card.tone}`}>
+                <div className="stat-card-top"><span className="stat-card-icon">{card.icon}</span><span className="stat-card-more">SHIPFLOW</span></div>
+                <Statistic title={card.title} value={card.value} />
+                <div className="stat-card-note">{card.note}</div>
+              </Card>
+            </Col>
+          ))}
+        </Row>
+      )}
 
-    <div className="section-heading-row quick-section-heading"><div><span className="section-kicker">LỐI TẮT</span><h3>Truy cập nhanh</h3></div><span className="section-side-note">Các chức năng thường dùng</span></div>
-    <Row gutter={[18, 18]} className="quick-access-grid">
-      <Col xs={24} md={8}><Link to="/shippers" className="quick-access-link"><Card className="quick-access-card quick-access-red" bordered={false}><div className="quick-access-icon"><CarOutlined /></div><div className="quick-access-copy"><strong>Nhân viên vận chuyển</strong><span>Tạo mới, chỉnh sửa hồ sơ và quản lý trạng thái.</span><b>Đi đến chức năng <ArrowRightOutlined /></b></div><span className="quick-access-number">01</span></Card></Link></Col>
-      <Col xs={24} md={8}><Link to="/users" className="quick-access-link"><Card className="quick-access-card quick-access-blue" bordered={false}><div className="quick-access-icon"><SettingOutlined /></div><div className="quick-access-copy"><strong>Tài khoản hệ thống</strong><span>Quản lý email đăng nhập, mật khẩu và vai trò.</span><b>Đi đến chức năng <ArrowRightOutlined /></b></div><span className="quick-access-number">02</span></Card></Link></Col>
-      <Col xs={24} md={8}><Link to="/tracking" className="quick-access-link"><Card className="quick-access-card quick-access-green" bordered={false}><div className="quick-access-icon"><EnvironmentOutlined /></div><div className="quick-access-copy"><strong>Theo dõi GPS</strong><span>Quan sát vị trí nhân viên trên bản đồ trực tuyến.</span><b>Đi đến chức năng <ArrowRightOutlined /></b></div><span className="quick-access-number">03</span></Card></Link></Col>
-    </Row>
+      <Row gutter={[18, 18]}>
+        <Col xs={24} xl={9}>
+          <Card bordered={false} className="content-card workforce-card">
+            <div className="card-heading-inline"><div><span className="section-kicker">TÌNH TRẠNG ĐỘI NGŨ</span><Typography.Title level={4}>Shipper hoạt động</Typography.Title></div><span className="workforce-icon"><TeamOutlined /></span></div>
+            {loading && !data ? <Spin /> : <div className="workforce-progress-row">
+              <Progress type="circle" percent={activeRate} size={118} strokeWidth={10} trailColor="#E8EEF8" strokeColor={{ '0%': '#2563EB', '100%': '#60A5FA' }} />
+              <div className="workforce-progress-copy"><strong>{data?.active_shippers ?? 0}<small> / {data?.shippers ?? 0}</small></strong><span>Nhân viên đang hoạt động</span><em>{activeRate}% tổng hồ sơ Shipper</em></div>
+            </div>}
+            <div className="workforce-footer"><span><i className="legend-dot legend-active" /> Đang hoạt động</span><strong>{data?.active_shippers ?? '—'}</strong></div>
+            <div className="workforce-footer"><span><i className="legend-dot legend-inactive" /> Tạm ngưng / bị khóa</span><strong>{data ? Math.max(0, data.shippers - data.active_shippers) : '—'}</strong></div>
+          </Card>
+        </Col>
+        <Col xs={24} xl={15}>
+          <Card bordered={false} className="content-card quick-access-card">
+            <div className="card-heading-inline"><div><span className="section-kicker">TRUY CẬP NHANH</span><Typography.Title level={4}>Công cụ quản trị</Typography.Title></div><span className="quick-access-caption">Tập trung vào nhân sự & Shipper</span></div>
+            <div className="quick-access-grid">
+              <Link to="/shippers" className="quick-access-item"><span className="quick-access-icon quick-blue"><CarOutlined /></span><span><strong>Nhân viên vận chuyển</strong><small>Hồ sơ, khu vực và phương tiện</small></span><ArrowRightOutlined className="quick-arrow" /></Link>
+              <Link to="/users" className="quick-access-item"><span className="quick-access-icon quick-violet"><UserOutlined /></span><span><strong>Tài khoản người dùng</strong><small>Thông tin và trạng thái truy cập</small></span><ArrowRightOutlined className="quick-arrow" /></Link>
+              <Link to="/roles" className="quick-access-item"><span className="quick-access-icon quick-green"><SafetyCertificateOutlined /></span><span><strong>Vai trò & phân quyền</strong><small>Quản trị viên và Shipper</small></span><ArrowRightOutlined className="quick-arrow" /></Link>
+              <Link to="/tracking" className="quick-access-item"><span className="quick-access-icon quick-cyan"><EnvironmentOutlined /></span><span><strong>Theo dõi vị trí GPS</strong><small>Cập nhật trực tiếp qua WebSocket</small></span><ArrowRightOutlined className="quick-arrow" /></Link>
+            </div>
+          </Card>
+        </Col>
+      </Row>
 
-    <div className="dashboard-bottom-note"><div className="dashboard-bottom-icon"><SafetyCertificateOutlined /></div><div><strong>Phân quyền rõ ràng, dữ liệu tập trung</strong><span>Admin quản lý tài khoản và hồ sơ nhân viên; Shipper chỉ truy cập thông tin cá nhân, đơn hàng được phân công và chức năng GPS.</span></div></div>
-  </div>
+      <div className="dashboard-scope-note"><SafetyCertificateOutlined /><span><strong>Phạm vi ShipFlow Admin</strong> · Quản lý nhân viên vận chuyển, tài khoản, vai trò và theo dõi vị trí Shipper. Nghiệp vụ quản lý Shop và kho không nằm trong phân hệ này.</span></div>
+    </div>
+  )
 }

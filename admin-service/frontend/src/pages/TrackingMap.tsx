@@ -136,9 +136,8 @@ export default function TrackingMap() {
   return <div className="page-stack">
     <div className="page-heading tracking-page-heading">
       <div>
-        <span className="section-kicker">BẢN ĐỒ GIÁM SÁT</span>
-        <Typography.Title level={2}>Theo dõi vận đơn theo thời gian thực</Typography.Title>
-        <Typography.Text type="secondary">Vị trí Shipper được gửi qua Kafka và cập nhật trên bản đồ bằng WebSocket.</Typography.Text>
+        <Typography.Title level={2}>Theo dõi vị trí Shipper</Typography.Title>
+        <Typography.Text type="secondary">Quan sát vị trí nhân viên vận chuyển, nhận tọa độ mới qua Kafka và cập nhật trực tiếp bằng WebSocket.</Typography.Text>
       </div>
       <Space wrap>
         <Tag color={socketState === 'connected' ? 'success' : socketState === 'connecting' ? 'processing' : 'warning'} icon={socketState === 'connected' ? <WifiOutlined /> : <DisconnectOutlined />}>{socketState === 'connected' ? 'Đang kết nối trực tiếp' : socketState === 'connecting' ? 'Đang kết nối' : 'Mất kết nối trực tiếp'}</Tag>

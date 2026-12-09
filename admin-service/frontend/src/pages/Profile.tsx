@@ -1,27 +1,53 @@
-import { Avatar, Button, Card, Descriptions, Tag, Typography } from 'antd'
-import { LogoutOutlined, UserOutlined, SafetyCertificateOutlined, SettingOutlined } from '@ant-design/icons'
-import { useAuth } from '../auth/AuthContext'
+import { Avatar, Button, Card, Descriptions, Space, Tag, Typography } from 'antd'
+import { SafetyCertificateOutlined, UserOutlined, LogoutOutlined, TeamOutlined } from '@ant-design/icons'
 import { Link } from 'react-router-dom'
+import { useAuth } from '../auth/AuthContext'
+
+const roleLabels: Record<string, string> = {
+  Admin: 'Quản trị viên',
+  Shipper: 'Nhân viên vận chuyển',
+}
 
 export default function Profile() {
   const { user, logout } = useAuth()
-  const initials = (user?.full_name || 'QT').trim().split(/\s+/).slice(-2).map(part => part[0]).join('').toUpperCase()
-  return <div className="page-stack profile-page">
-    <div className="page-heading"><div><span className="section-kicker">THÔNG TIN CÁ NHÂN</span><Typography.Title level={2}>Tài khoản của tôi</Typography.Title><Typography.Text type="secondary">Thông tin tài khoản đang sử dụng trong phiên làm việc.</Typography.Text></div></div>
-    <div className="profile-overview-card">
-      <div className="profile-overview-cover" />
-      <div className="profile-overview-content"><Avatar size={76} className="profile-large-avatar">{initials}</Avatar><div className="profile-overview-name"><h3>{user?.full_name}</h3><span>{user?.email}</span></div><Tag color="success">Đang hoạt động</Tag></div>
+
+  return (
+    <div className="page-stack profile-page">
+      <div className="page-heading">
+        <div>
+          <span className="section-kicker">THÔNG TIN CÁ NHÂN</span>
+          <Typography.Title level={2}>Tài khoản của tôi</Typography.Title>
+          <Typography.Text type="secondary">Thông tin tài khoản đang sử dụng trong không gian quản trị ShipFlow.</Typography.Text>
+        </div>
+      </div>
+
+      <Card bordered={false} className="profile-hero-card">
+        <div className="profile-hero-main">
+          <Avatar size={76} icon={<UserOutlined />} className="profile-large-avatar" />
+          <div className="profile-hero-copy">
+            <span className="section-kicker">HỒ SƠ NGƯỜI DÙNG</span>
+            <Typography.Title level={3}>{user?.full_name || 'Quản trị viên'}</Typography.Title>
+            <span>{user?.email || 'Chưa cập nhật email'}</span>
+            <div className="profile-role-tags">{user?.roles?.map(role => <Tag color="blue" key={role.role_id}>{roleLabels[role.role_name] || role.role_name}</Tag>)}</div>
+          </div>
+          <div className="profile-verified"><SafetyCertificateOutlined /><span>Đã xác thực<br />qua hệ thống</span></div>
+        </div>
+      </Card>
+
+      <Card bordered={false} className="content-card" title={<Space><TeamOutlined /> Thông tin tài khoản</Space>}>
+        <Descriptions column={{ xs: 1, sm: 2 }} className="profile-descriptions">
+          <Descriptions.Item label="Họ và tên">{user?.full_name || '—'}</Descriptions.Item>
+          <Descriptions.Item label="Địa chỉ email">{user?.email || '—'}</Descriptions.Item>
+          <Descriptions.Item label="Số điện thoại">{user?.phone || 'Chưa cập nhật'}</Descriptions.Item>
+          <Descriptions.Item label="Địa chỉ">{user?.address || 'Chưa cập nhật'}</Descriptions.Item>
+          <Descriptions.Item label="Trạng thái"><Tag color="success">Đang hoạt động</Tag></Descriptions.Item>
+          <Descriptions.Item label="Vai trò">{user?.roles?.map(role => roleLabels[role.role_name] || role.role_name).join(', ') || '—'}</Descriptions.Item>
+        </Descriptions>
+        <div className="profile-actions">
+          <Link to="/users"><Button type="primary">Quản lý tài khoản</Button></Link>
+          <Button icon={<LogoutOutlined />} onClick={logout}>Đăng xuất</Button>
+        </div>
+      </Card>
     </div>
-    <Card bordered={false} className="content-card profile-details-card">
-      <div className="profile-section-title"><div className="profile-section-icon"><UserOutlined /></div><div><strong>Thông tin tài khoản</strong><span>Thông tin định danh và quyền truy cập</span></div></div>
-      <Descriptions column={{ xs: 1, sm: 2 }} className="profile-descriptions">
-        <Descriptions.Item label="Họ và tên">{user?.full_name || '—'}</Descriptions.Item>
-        <Descriptions.Item label="Địa chỉ email">{user?.email || '—'}</Descriptions.Item>
-        <Descriptions.Item label="Vai trò">{user?.roles?.map(role => <Tag key={role.role_id} color="blue">{role.role_name === 'Admin' ? 'Quản trị viên' : role.role_name}</Tag>)}</Descriptions.Item>
-        <Descriptions.Item label="Trạng thái"><Tag color="success">Đang hoạt động</Tag></Descriptions.Item>
-      </Descriptions>
-      <div className="profile-actions"><Link to="/users"><Button icon={<SettingOutlined />}>Quản lý tài khoản</Button></Link><Button danger icon={<LogoutOutlined />} onClick={logout}>Đăng xuất</Button></div>
-    </Card>
-    <div className="profile-security-note"><SafetyCertificateOutlined /><span>Thông tin tài khoản được bảo vệ bằng xác thực JWT. Quyền truy cập được kiểm tra ở phía máy chủ.</span></div>
-  </div>
+  )
 }
