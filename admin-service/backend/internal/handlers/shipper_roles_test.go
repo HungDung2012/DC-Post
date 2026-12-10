@@ -48,7 +48,7 @@ type roleTx struct{ *roleConn }
 func (*roleTx) Commit() error   { return nil }
 func (*roleTx) Rollback() error { return nil }
 
-func setupRoleHandlerDB(t *testing.T, admin, history, open bool) *roleConn {
+func setupRoleHandlerDB(t *testing.T, admin, history, open bool, extraRoles ...models.Role) *roleConn {
 	t.Helper()
 	conn := &roleConn{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -73,6 +73,7 @@ func setupRoleHandlerDB(t *testing.T, admin, history, open bool) *roleConn {
 	if admin {
 		roles = append(roles, models.Role{RoleID: 1, RoleName: "Admin"})
 	}
+	roles = append(roles, extraRoles...)
 	user := models.User{UserID: 7, Status: "active", Email: "admin@gmail.com", Roles: roles}
 	if err := db.Callback().Query().Replace("gorm:query", func(tx *gorm.DB) {
 		switch out := tx.Statement.Dest.(type) {

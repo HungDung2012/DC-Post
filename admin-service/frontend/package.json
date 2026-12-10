@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "test": "node --experimental-strip-types --test --test-isolation=none src/pages/gps.test.mjs",
+    "test": "node --experimental-strip-types src/test.mjs",
     "dev": "vite --host 0.0.0.0 --strictPort",
     "build": "tsc -b && vite build",
     "preview": "vite preview",

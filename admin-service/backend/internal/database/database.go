@@ -108,7 +108,7 @@ func Seed() error {
 
 func seedOwnedSchema() error {
 	return DB.Transaction(func(tx *gorm.DB) error {
-		for _, name := range []string{"Admin", "Shipper"} {
+		for _, name := range []string{"Admin", "Shipper", "WarehouseStaff"} {
 			var role models.Role
 			if err := tx.Where("role_name = ?", name).FirstOrCreate(&role, models.Role{RoleName: name}).Error; err != nil {
 				return fmt.Errorf("không thể khởi tạo vai trò %s: %w", name, err)

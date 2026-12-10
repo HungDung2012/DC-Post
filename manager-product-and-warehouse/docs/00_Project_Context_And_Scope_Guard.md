@@ -94,3 +94,10 @@ Phân trang API Customer bắt đầu 0; Warehouse UI bắt đầu 1. Lỗi serv
 và [kế hoạch thực thi](./superpowers/plans/2026-12-07-service-data-ownership.md).
 [Báo cáo chuẩn hóa](./reviews/2026-12-07-database-normalization-audit.md) giải thích
 bảng nào bỏ, bảng nào giữ và lý do không gộp các bảng có nghiệp vụ riêng.
+
+## Giai đoạn tích hợp giao diện thống nhất ShipFlow (Chốt 10/12/2026 — Hướng 1)
+
+- Gộp giao diện vận hành nội bộ của `admin-service` (Chiến) và `manager-product-and-warehouse` (Kho) thành **1 cổng Ant Design duy nhất** tại `admin-service/frontend/` với 1 lần đăng nhập (`/login`) và chia 3 vai trò: `Admin`, `WarehouseStaff` (Nhân viên kho), `Shipper` (Nhân viên vận chuyển).
+- `admin-service/backend` thêm role `WarehouseStaff` (seed, login, `/admin/roles`, `/admin/users`, `/internal/staff/:id`).
+- `manager-product-and-warehouse` nâng cấp `JWTAuth` chấp nhận cả `role` (chuỗi cũ) lẫn `roles[]` từ `admin-service` (`Admin` → `ADMIN`, `WarehouseStaff`/`Staff` → `STAFF`).
+- Kế hoạch chi tiết: [09_Unified_ShipFlow_Portal_Plan.md](./09_Unified_ShipFlow_Portal_Plan.md). Không sửa `Customer-service/` và không phá `manager-product-and-warehouse/frontend/`.

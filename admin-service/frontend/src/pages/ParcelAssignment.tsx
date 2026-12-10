@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Alert, Button, Card, Form, Input, Select } from 'antd'
+import { useSearchParams } from 'react-router-dom'
 import api from '../api/client'
 
 type Shipper = { user_id: number; full_name: string; status: string }
 
 export default function ParcelAssignment() {
+  const [search] = useSearchParams()
   const [shippers, setShippers] = useState<Shipper[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -30,7 +32,7 @@ export default function ParcelAssignment() {
   }
   return <Card title="Phân công kiện hàng Customer">
     {notice && <Alert style={{ marginBottom: 12 }} showIcon type={notice.type} message={notice.text} />}
-    <Form layout="inline" onFinish={assign}>
+    <Form layout="inline" initialValues={{ tracking_code: search.get('code') ?? '' }} onFinish={assign}>
       <Form.Item name="tracking_code" label="Mã kiện hàng" rules={[{ required: true, whitespace: true, max: 100 }]}>
         <Input maxLength={100} placeholder="Mã vận đơn Customer" />
       </Form.Item>

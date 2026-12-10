@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -12,6 +13,8 @@ import (
 	"shipment-admin/backend/internal/middleware"
 	"shipment-admin/backend/internal/models"
 )
+
+var staffRoles = []string{"Admin", "Shipper", "WarehouseStaff"}
 
 func bad(c *gin.Context, status int, message string) { c.JSON(status, gin.H{"message": message}) }
 func db() *gorm.DB                                   { return database.DB }
@@ -45,8 +48,8 @@ func assignRoles(tx *gorm.DB, user *models.User, names []string) error {
 		return errors.New("Tài khoản phải có ít nhất một vai trò")
 	}
 	for _, name := range names {
-		if name != "Admin" && name != "Shipper" {
-			return errors.New("Chỉ hỗ trợ vai trò Admin và Shipper trong phạm vi hệ thống")
+		if !hasRole(staffRoles, name) {
+			return errors.New("Chỉ hỗ trợ vai trò Admin, Shipper và WarehouseStaff trong phạm vi hệ thống")
 		}
 	}
 	var shipperProfileCount int64
@@ -109,7 +112,7 @@ func Login(c *gin.Context) {
 		return
 	}
 	roles := roleNames(user.Roles)
-	if !hasRole(roles, "Admin") && !hasRole(roles, "Shipper") {
+	if !slices.ContainsFunc(roles, func(role string) bool { return hasRole(staffRoles, role) }) {
 		bad(c, 403, "Tài khoản chưa được cấp quyền truy cập hệ thống")
 		return
 	}
@@ -146,7 +149,7 @@ func Me(c *gin.Context) {
 
 func ListRoles(c *gin.Context) {
 	var roles []models.Role
-	if err := db().Where("role_name IN ?", []string{"Admin", "Shipper"}).Order("role_id ASC").Find(&roles).Error; err != nil {
+	if err := db().Where("role_name IN ?", staffRoles).Order("role_id ASC").Find(&roles).Error; err != nil {
 		bad(c, 500, "Không thể tải vai trò")
 		return
 	}
@@ -173,7 +176,7 @@ func ListUsers(c *gin.Context) {
 		limit = 10
 	}
 	q := strings.TrimSpace(c.Query("q"))
-	query := db().Model(&models.User{}).Preload("Roles").Where("EXISTS (SELECT 1 FROM staff_account_roles ur JOIN staff_roles r ON r.role_id = ur.role_id WHERE ur.user_id = staff_accounts.user_id AND r.role_name IN ?)", []string{"Admin", "Shipper"})
+	query := db().Model(&models.User{}).Preload("Roles").Where("EXISTS (SELECT 1 FROM staff_account_roles ur JOIN staff_roles r ON r.role_id = ur.role_id WHERE ur.user_id = staff_accounts.user_id AND r.role_name IN ?)", staffRoles)
 	if q != "" {
 		like := "%" + q + "%"
 		query = query.Where("full_name ILIKE ? OR email ILIKE ? OR phone ILIKE ?", like, like, like)
@@ -531,8 +534,9 @@ func UpdateShipperStatus(c *gin.Context) {
 }
 
 // DeleteShipper removes a shipper from the active roster without breaking historical records.
-// Admin accounts retain their active account and Admin role. Other accounts with
-// history are disabled and preserved; unreferenced accounts can be hard-deleted.
+// Admin and WarehouseStaff accounts retain their account and other roles.
+// Shipper-only accounts with history are disabled and preserved; unreferenced
+// shipper-only accounts can be hard-deleted.
 func DeleteShipper(c *gin.Context) {
 	id, ok := parseID(c)
 	if !ok {
@@ -550,7 +554,9 @@ func DeleteShipper(c *gin.Context) {
 		if err := tx.Preload("Roles").First(&user, shipper.UserID).Error; err != nil {
 			return err
 		}
-		isAdmin := hasRole(roleNames(user.Roles), "Admin")
+		roles := roleNames(user.Roles)
+		isAdmin := hasRole(roles, "Admin")
+		isWarehouseStaff := hasRole(roles, "WarehouseStaff")
 		if user.UserID == c.GetUint("user_id") && !isAdmin {
 			return errors.New("Không thể tự khóa hoặc thu hồi quyền Admin của chính mình")
 		}
@@ -571,7 +577,7 @@ func DeleteShipper(c *gin.Context) {
 			return err
 		}
 
-		if hasHistory || isAdmin {
+		if hasHistory || isAdmin || isWarehouseStaff {
 			// Preserve the user row for old shipments/tracking events, but remove
 			// personal shipper details before soft-deleting the profile.
 			if err := tx.Model(&shipper).Updates(map[string]interface{}{
@@ -590,6 +596,8 @@ func DeleteShipper(c *gin.Context) {
 			}
 			if isAdmin {
 				message = "Đã xóa hồ sơ Shipper khỏi danh sách. Tài khoản Quản trị viên vẫn được giữ nguyên"
+			} else if isWarehouseStaff {
+				message = "Đã xóa hồ sơ Shipper khỏi danh sách. Tài khoản nhân viên kho vẫn được giữ nguyên"
 			} else {
 				archivedEmail := "archived-shipper-" + strconv.FormatUint(uint64(user.UserID), 10) + "@deleted.invalid"
 				if err := tx.Model(&models.User{}).Where("user_id = ?", user.UserID).Updates(map[string]interface{}{

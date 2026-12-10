@@ -62,6 +62,68 @@ func TestJWTAuthAndRequireRoles(t *testing.T) {
 	}
 }
 
+func TestJWTAuthRoleClaims(t *testing.T) {
+	const secret = "test-secret"
+	for _, tc := range []struct {
+		name     string
+		legacy   string
+		roles    any
+		wantRole string
+	}{
+		{name: "legacy admin", legacy: "ADMIN", wantRole: "ADMIN"},
+		{name: "legacy staff", legacy: "STAFF", wantRole: "STAFF"},
+		{name: "legacy customer", legacy: "CUSTOMER", wantRole: "CUSTOMER"},
+		{name: "admin", roles: []string{"Admin"}, wantRole: "ADMIN"},
+		{name: "warehouse staff", roles: []string{"WarehouseStaff"}, wantRole: "STAFF"},
+		{name: "staff alias", roles: []string{"Staff"}, wantRole: "STAFF"},
+		{name: "trim and case", roles: []string{"  wAREhousesTAFF  "}, wantRole: "STAFF"},
+		{name: "admin first", roles: []string{"Admin", "WarehouseStaff"}, wantRole: "ADMIN"},
+		{name: "admin last", roles: []string{"WarehouseStaff", " aDmIn "}, wantRole: "ADMIN"},
+		{name: "admin across both claims", legacy: "STAFF", roles: []string{"Admin"}, wantRole: "ADMIN"},
+		{name: "legacy admin with staff array", legacy: "ADMIN", roles: []string{"WarehouseStaff"}, wantRole: "ADMIN"},
+		{name: "staff with shipper", roles: []string{"Shipper", "WarehouseStaff"}, wantRole: "STAFF"},
+		{name: "shipper only", roles: []string{"Shipper"}},
+		{name: "unknown roles", roles: []string{"Unknown", "Customer", " "}},
+		{name: "unknown legacy role", legacy: "Shipper"},
+		{name: "empty array", roles: []string{}},
+		{name: "malformed array", roles: "Admin"},
+		{name: "malformed array member", roles: []any{"WarehouseStaff", 1}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			claims := jwt.MapClaims{"user_id": 19, "email": "staff@example.test", "exp": time.Now().Add(time.Hour).Unix()}
+			if tc.legacy != "" {
+				claims["role"] = tc.legacy
+			}
+			if tc.roles != nil {
+				claims["roles"] = tc.roles
+			}
+			token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(secret))
+			if err != nil {
+				t.Fatal(err)
+			}
+			router := gin.New()
+			router.GET("/", JWTAuth(secret), func(c *gin.Context) {
+				actor := ActorFromContext(c)
+				if actor.UserID != 19 || actor.Role != tc.wantRole || c.GetString("email") != "staff@example.test" {
+					t.Fatalf("incorrect actor: %+v", actor)
+				}
+				c.Status(http.StatusOK)
+			})
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if tc.wantRole == "" {
+				if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "ERR_UNAUTHORIZED") {
+					t.Fatalf("got %d %s, want 401 ERR_UNAUTHORIZED", rec.Code, rec.Body)
+				}
+			} else if rec.Code != http.StatusOK {
+				t.Fatalf("got %d %s, want 200", rec.Code, rec.Body)
+			}
+		})
+	}
+}
+
 func TestCORSAndRecovery(t *testing.T) {
 	router := gin.New()
 	router.Use(RecoveryLogger(), CORS())

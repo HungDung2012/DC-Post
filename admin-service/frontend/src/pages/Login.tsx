@@ -3,6 +3,7 @@ import { Button, Form, Input, Typography, message } from 'antd'
 import { LockOutlined, MailOutlined, TruckOutlined, EnvironmentOutlined, SafetyCertificateOutlined, ArrowRightOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
+import { getHomeRoute } from '../auth/roles'
 
 function ShipFlowMark() {
   return <span className="shipflow-mark" aria-hidden="true"><i /><i /><i /></span>
@@ -19,8 +20,7 @@ export default function Login() {
     try {
       const user = await login(values.email, values.password)
       message.success('Đăng nhập thành công')
-      const isAdmin = user.roles.some(role => role.role_name === 'Admin')
-      navigate(isAdmin ? '/' : '/delivery', { replace: true })
+      navigate(getHomeRoute(user), { replace: true })
     } catch (error: any) {
       message.error(
         error.response?.data?.message || error.message || 'Không thể đăng nhập. Vui lòng kiểm tra thông tin.',
@@ -46,7 +46,7 @@ export default function Login() {
           <div className="login-feature-list">
             <div className="login-feature-item"><span><TruckOutlined /></span><div><strong>Quản lý nhân sự vận chuyển</strong><small>Hồ sơ, phương tiện và khu vực phụ trách</small></div></div>
             <div className="login-feature-item"><span><EnvironmentOutlined /></span><div><strong>Theo dõi hành trình trực tiếp</strong><small>Vị trí Shipper được cập nhật theo thời gian thực</small></div></div>
-            <div className="login-feature-item"><span><SafetyCertificateOutlined /></span><div><strong>Phân quyền an toàn</strong><small>Không gian riêng cho Admin và Shipper</small></div></div>
+            <div className="login-feature-item"><span><SafetyCertificateOutlined /></span><div><strong>Phân quyền an toàn</strong><small>Không gian riêng cho quản trị viên, nhân viên kho và Shipper</small></div></div>
           </div>
         </div>
         <footer className="login-visual-footer"><span>© {new Date().getFullYear()} SHIPFLOW</span><span>Giao hàng đáng tin cậy, kết nối mọi miền Việt Nam</span></footer>
@@ -77,7 +77,7 @@ export default function Login() {
           </Form>
 
           <div className="login-access-note"><SafetyCertificateOutlined /><span>Tài khoản được cấp bởi quản trị viên hệ thống.</span></div>
-          <div className="login-role-pills"><span><i /> Quản trị viên</span><span><i /> Nhân viên vận chuyển</span></div>
+          <div className="login-role-pills"><span><i /> Quản trị viên</span><span><i /> Nhân viên kho</span><span><i /> Nhân viên vận chuyển</span></div>
           <div className="login-form-bottom">Bằng việc đăng nhập, bạn đồng ý tuân thủ quy định sử dụng hệ thống ShipFlow.</div>
         </div>
       </section>
