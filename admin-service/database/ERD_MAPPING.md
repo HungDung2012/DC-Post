@@ -1,3 +1,5 @@
+> **Lưu ý:** Tài liệu ERD dưới đây có thể mô tả mô hình lịch sử. Đối với phiên bản develop hiện tại, xem [quyền sở hữu dữ liệu và hướng dẫn nâng cấp](../backend/DATABASE_OWNERSHIP.md). Admin Service chỉ sở hữu tài khoản nhân sự, hồ sơ Shipper và vị trí GPS mới nhất.
+
 # CHƯƠNG: THIẾT KẾ CƠ SỞ DỮ LIỆU VÀ MÔ HÌNH ERD
 ## HỆ THỐNG QUẢN LÝ VẬN ĐƠN – SHIPMENT MANAGEMENT SYSTEM
 

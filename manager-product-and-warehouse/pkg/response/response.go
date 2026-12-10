@@ -40,7 +40,7 @@ func JSONSuccess(c *gin.Context, status int, msg string, data any, meta *Meta) {
 func JSONError(c *gin.Context, err error) {
 	var appErr *apperror.AppError
 	if !errors.As(err, &appErr) || appErr == nil ||
-		appErr.HTTPStatus < http.StatusBadRequest || appErr.HTTPStatus >= http.StatusInternalServerError {
+		appErr.HTTPStatus < http.StatusBadRequest || (appErr.HTTPStatus >= http.StatusInternalServerError && appErr.Code != "ERR_OWNER_UNAVAILABLE") {
 		appErr = apperror.ErrInternalServer
 	}
 	c.JSON(appErr.HTTPStatus, errorResponse{

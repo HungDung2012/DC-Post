@@ -17,15 +17,6 @@ type ProductFilter struct {
 	Search string
 }
 
-type OrderFilter struct {
-	Page
-	CustomerID *int
-	OrderCode  string
-	StatusCode string
-	From       *time.Time // Inclusive.
-	Before     *time.Time // Exclusive.
-}
-
 type InventoryFilter struct {
 	Page
 	Search   string
@@ -73,50 +64,21 @@ type WarehouseRepository interface {
 	ListInventoryTransactions(ctx context.Context, filter InventoryTransactionFilter) ([]InventoryTransaction, int, error)
 }
 
-type OrderRepository interface {
-	Create(ctx context.Context, order *Order) error
-	GetByID(ctx context.Context, id int) (*Order, error)
-	GetByIDForUpdate(ctx context.Context, id int) (*Order, error)
-	List(ctx context.Context, filter OrderFilter) ([]Order, int, error)
-	UpdateStatus(ctx context.Context, orderID, statusID int) error
-	GetStatusByID(ctx context.Context, id int) (*OrderStatus, error)
-	GetStatusByCode(ctx context.Context, code string) (*OrderStatus, error)
-
-	CreateItems(ctx context.Context, items []OrderItem) error
-	ListItems(ctx context.Context, orderID int) ([]OrderItem, error)
-	CreateStatusHistory(ctx context.Context, history *OrderStatusHistory) error
-	ListStatusHistory(ctx context.Context, orderID int) ([]OrderStatusHistory, error)
-}
-
-type PaymentRepository interface {
-	CreatePayment(ctx context.Context, payment *Payment) error
-	GetPaymentByOrderID(ctx context.Context, orderID int) (*Payment, error)
-	UpdatePayment(ctx context.Context, payment *Payment) error
-	CreateRefund(ctx context.Context, refund *Refund) error
-	GetRefundByID(ctx context.Context, id int) (*Refund, error)
-	UpdateRefund(ctx context.Context, refund *Refund) error
-}
-
 type ShipmentRepository interface {
 	Create(ctx context.Context, shipment *Shipment) error
 	GetByIDForUpdate(ctx context.Context, id int) (*Shipment, error)
-	GetByOrderID(ctx context.Context, orderID int) (*Shipment, error)
 	GetByTrackingCode(ctx context.Context, trackingCode string) (*Shipment, error)
 	GetByTrackingCodeForUpdate(ctx context.Context, trackingCode string) (*Shipment, error)
-	CreateParcelDetail(ctx context.Context, detail *CustomerParcelDetail) error
 	// GetSubmissionByKeyForUpdate serializes submissions sharing the key,
 	// including before the first submission record exists.
 	GetSubmissionByKeyForUpdate(ctx context.Context, key string) (*ShipmentIdempotencyRecord, error)
 	GetIdempotencyRecord(ctx context.Context, opType, trackingCode, key string) (*ShipmentIdempotencyRecord, error)
 	CreateIdempotencyRecord(ctx context.Context, record *ShipmentIdempotencyRecord) error
-	CountByExternalCustomerStatus(ctx context.Context, customerID int64, from, before *time.Time) (map[string]int64, error)
 	GetPublicTracking(ctx context.Context, trackingCode string) (PublicShipmentTracking, error)
 	Update(ctx context.Context, shipment *Shipment) error
 	GetStatusByID(ctx context.Context, id int) (*ShipmentStatus, error)
 	GetStatusByCode(ctx context.Context, code string) (*ShipmentStatus, error)
 
-	CreateItems(ctx context.Context, items []ShipmentItem) error
-	ListItems(ctx context.Context, shipmentID int) ([]ShipmentItem, error)
 	CreateTrackingEvent(ctx context.Context, event *ShipmentTrackingEvent) error
 	ListTrackingEvents(ctx context.Context, shipmentID int) ([]ShipmentTrackingEvent, error)
 }

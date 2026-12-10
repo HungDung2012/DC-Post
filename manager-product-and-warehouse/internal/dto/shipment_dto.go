@@ -16,35 +16,23 @@ type AssignCustomerParcelShipperReq struct {
 	ShipperUserID int `json:"shipper_user_id"`
 }
 
-type CreateShipmentReq struct {
-	OrderID   int  `json:"order_id"`
-	ShipperID *int `json:"shipper_id"`
-}
 type ScanTrackingEventReq struct {
+	Note            string `json:"note"`
+	RequestKey      string `json:"request_key"`
 	StatusCode      string `json:"status_code"`
 	FromWarehouseID *int   `json:"from_warehouse_id"`
 	WarehouseID     *int   `json:"warehouse_id"`
 }
-type ShipmentResponse struct {
-	ShipmentID         int            `json:"shipment_id"`
-	OrderID            int            `json:"order_id"`
-	TrackingCode       string         `json:"tracking_code"`
-	ShipperID          *int           `json:"shipper_id"`
-	Status             StatusResponse `json:"status"`
-	CurrentWarehouseID *int           `json:"current_warehouse_id"`
-	CODAmount          float64        `json:"cod_amount"`
-	DeliveredAt        *time.Time     `json:"delivered_at"`
-}
 type ShipmentTrackingResponse struct {
 	ShipmentID       int                     `json:"shipment_id"`
 	TrackingCode     string                  `json:"tracking_code"`
-	OrderID          int                     `json:"order_id"`
 	CurrentStatus    string                  `json:"current_status"`
 	CurrentWarehouse *WarehouseSummary       `json:"current_warehouse"`
 	DeliveredAt      *time.Time              `json:"delivered_at"`
 	Events           []TrackingEventResponse `json:"events"`
 }
 type TrackingEventResponse struct {
+	Note            string    `json:"note"`
 	EventID         int       `json:"event_id"`
 	StatusCode      string    `json:"status_code"`
 	StatusName      string    `json:"status_name"`
@@ -133,4 +121,10 @@ type CustomerDashboardSummaryResp struct {
 	Failed         int64            `json:"failed"`
 	Cancelled      int64            `json:"cancelled"`
 	CountsByStatus map[string]int64 `json:"counts_by_status"`
+}
+
+type StatusResponse struct {
+	StatusID   int    `json:"status_id"`
+	StatusCode string `json:"status_code"`
+	StatusName string `json:"status_name"`
 }

@@ -28,7 +28,7 @@ func env(key, fallback string) string {
 }
 
 func Connect() error {
-	return connectPostgres(func(dsn string) (*gorm.DB, error) { return gorm.Open(postgres.Open(dsn), &gorm.Config{}) })
+	return connectPostgres(func(dsn string) (*gorm.DB, error) { return gorm.Open(postgres.Open(dsn), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true}) })
 }
 
 func connectPostgres(open func(string) (*gorm.DB, error)) error {
@@ -91,16 +91,12 @@ func Migrate() error {
 }
 
 func migrateOwnedSchema() error {
-	return DB.AutoMigrate(
-		&models.Role{}, &models.User{}, &models.Shop{}, &models.Shipper{},
-		&models.Warehouse{}, &models.WarehouseStaff{},
-		&models.OrderStatus{}, &models.ShipmentStatus{},
-		&models.Product{}, &models.Order{}, &models.OrderItem{}, &models.Shipment{},
-		&models.Payment{}, &models.Refund{}, &models.OrderStatusHistory{},
-		&models.Inventory{}, &models.ShipmentItem{},
-		&models.ShipmentTrackingEvent{}, &models.InventoryTransaction{},
-		&models.ShipperLocation{},
-	)
+	return DB.Transaction(func(tx *gorm.DB) error {
+		if err := retireLegacySchema(tx); err != nil {
+			return err
+		}
+		return tx.AutoMigrate(&models.Role{}, &models.User{}, &models.Shipper{}, &models.ShipperLocation{})
+	})
 }
 
 func Seed() error {
@@ -116,41 +112,6 @@ func seedOwnedSchema() error {
 			var role models.Role
 			if err := tx.Where("role_name = ?", name).FirstOrCreate(&role, models.Role{RoleName: name}).Error; err != nil {
 				return fmt.Errorf("không thể khởi tạo vai trò %s: %w", name, err)
-			}
-		}
-
-		orderStatuses := []models.OrderStatus{
-			{StatusCode: "PENDING_PICKUP", StatusName: "Chờ lấy hàng"},
-			{StatusCode: "IN_WAREHOUSE", StatusName: "Đã nhập kho"},
-			{StatusCode: "OUT_WAREHOUSE", StatusName: "Đã xuất kho"},
-			{StatusCode: "WAITING_DELIVERY", StatusName: "Chờ giao"},
-			{StatusCode: "PICKED_UP", StatusName: "Đã lấy hàng"},
-			{StatusCode: "DELIVERING", StatusName: "Đang giao hàng"},
-			{StatusCode: "DELIVERED", StatusName: "Giao thành công"},
-			{StatusCode: "FAILED", StatusName: "Giao thất bại"},
-			{StatusCode: "CANCELLED", StatusName: "Đã hủy"},
-		}
-		for _, item := range orderStatuses {
-			if err := tx.Where("status_code = ?", item.StatusCode).FirstOrCreate(&item, item).Error; err != nil {
-				return fmt.Errorf("không thể khởi tạo trạng thái vận đơn %s: %w", item.StatusCode, err)
-			}
-		}
-
-		shipmentStatuses := []models.ShipmentStatus{
-			{StatusCode: "PENDING", StatusName: "Chờ xử lý"},
-			{StatusCode: "PENDING_PICKUP", StatusName: "Chờ lấy hàng"},
-			{StatusCode: "PICKED_UP", StatusName: "Đã lấy hàng"},
-			{StatusCode: "IN_WAREHOUSE", StatusName: "Đã nhập kho"},
-			{StatusCode: "OUT_WAREHOUSE", StatusName: "Đã xuất kho"},
-			{StatusCode: "WAITING_DELIVERY", StatusName: "Chờ giao"},
-			{StatusCode: "DELIVERING", StatusName: "Đang giao"},
-			{StatusCode: "DELIVERED", StatusName: "Đã giao"},
-			{StatusCode: "FAILED", StatusName: "Giao thất bại"},
-			{StatusCode: "CANCELLED", StatusName: "Đã hủy"},
-		}
-		for _, item := range shipmentStatuses {
-			if err := tx.Where("status_code = ?", item.StatusCode).FirstOrCreate(&item, item).Error; err != nil {
-				return fmt.Errorf("không thể khởi tạo trạng thái giao nhận %s: %w", item.StatusCode, err)
 			}
 		}
 

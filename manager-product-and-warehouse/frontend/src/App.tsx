@@ -23,9 +23,9 @@ function AppPage() {
   if (!claims) return <EmptyState icon={CircleUserRound} title="Cần phiên truy cập hợp lệ"
     description="Chọn vai trò thử nghiệm hoặc dán Bearer token trong menu Phiên truy cập." />
 
-  switch (route) {
+  switch (route.split('?')[0]) {
     case '#don-hang': return <OrdersPage key={token} />
-    case '#van-don': return <ShipmentsPage key={token} />
+    case '#van-don': return <ShipmentsPage key={token + route} />
     case '#kho': return <WarehousesPage key={token} />
     case '#san-pham': return <ProductsPage key={token} />
     case '#ton-kho': return <InventoryPage key={token} />

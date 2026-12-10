@@ -1,18 +1,18 @@
-import { ScanLine, Search, Truck } from 'lucide-react'
+import { ScanLine, Search } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Badge } from '../components/ui/Badge'
 import { useAuth } from '../context/AuthContext'
 import { useToast } from '../context/ToastContext'
 import { ApiClientError } from '../lib/api'
-import type { ApiClient } from '../lib/api'
 import { maxUserId } from '../lib/jwt'
-import type { OrderSummary, Shipment, ShipmentTrackingResponse, Warehouse } from '../types/api'
+import type { PublicShipmentTrackingResponse, ShipmentTrackingResponse, Warehouse } from '../types/api'
 import { allWarehouses, codeText, DataState, dateFormat, MutationForm, panel, secondaryButton, useResource } from './pageSupport'
 
 const scanStatuses = {
   IN_TRANSIT: 'Đang luân chuyển',
   OUT_FOR_DELIVERY: 'Đang giao hàng',
+  DELIVERY_FAILED: 'Giao hàng thất bại',
   DELIVERED: 'Đã giao',
   RETURNED: 'Đã hoàn hàng',
 }
@@ -24,55 +24,6 @@ function useLoadErrorToast(error: Error | undefined, title: string) {
     if (error) notify({ title: error instanceof ApiClientError ? error.code : title,
       description: error.message, tone: 'error' })
   }, [error, notify, title])
-}
-
-async function eligibleOrders(api: ApiClient) {
-  async function loadStatus(status_code: string) {
-    const first = await api.listOrders({ status_code, page: 1, limit: 100 })
-    const orders: OrderSummary[] = [...first.data]
-    for (let page = 2; page <= first.meta.total_pages; page += 1) {
-      const next = await api.listOrders({ status_code, page, limit: 100 })
-      orders.push(...next.data)
-    }
-    return orders.filter((order) => order.status.status_code === status_code)
-  }
-
-  const groups = await Promise.all(['CONFIRMED', 'PROCESSING'].map(loadStatus))
-  return [...new Map(groups.flat().map((order) => [order.order_id, order])).values()]
-}
-
-function DispatchDialog({ onClose, onDispatch }: { onClose: () => void; onDispatch: (shipment: Shipment) => void }) {
-  const { api } = useAuth()
-  const [revision, setRevision] = useState(0)
-  const load = useCallback(() => eligibleOrders(api), [api, revision])
-  const orders = useResource(load)
-  useLoadErrorToast(orders.error, 'Không thể tải đơn chờ xuất kho')
-
-  return (
-    <MutationForm title="Tạo vận đơn và xuất kho" onClose={onClose} onSuccess={onClose}
-      save={async (form) => {
-        const order_id = Number(form.get('order_id'))
-        if (!orders.data?.some((order) => order.order_id === order_id)) throw new Error('Chọn đơn hàng đủ điều kiện xuất kho.')
-        const result = await api.createShipment({ order_id, shipper_id: Number(form.get('shipper_id')) || undefined })
-        onDispatch(result.data)
-        return result
-      }}>
-      <p className="text-sm text-slate-600">Xuất toàn bộ sản phẩm trong đơn vào một vận đơn.</p>
-      {!orders.data?.length && <DataState {...orders} empty="Không có đơn đã xác nhận hoặc đang đóng gói."
-        retry={() => setRevision((value) => value + 1)} />}
-      <label className={labelStyle}>Đơn hàng
-        <select className="field" name="order_id" required>
-          <option value="">Chọn đơn hàng</option>
-          {orders.data?.map((order) => <option key={order.order_id} value={order.order_id}>
-            {order.order_code} · {order.status.status_name} · Kho #{order.warehouse_id}
-          </option>)}
-        </select>
-      </label>
-      <label className={labelStyle}>ID người giao hàng
-        <input className="field" name="shipper_id" type="number" min={1} max={maxUserId} placeholder="Không bắt buộc" />
-      </label>
-    </MutationForm>
-  )
 }
 
 function WarehouseOptions({ warehouses }: { warehouses: Warehouse[] }) {
@@ -94,6 +45,7 @@ function ScanDialog({ target, onClose, onSuccess }: {
 }) {
   const { api } = useAuth()
   const [status, setStatus] = useState<keyof typeof scanStatuses>('IN_TRANSIT')
+  const [requestKey] = useState(() => crypto.randomUUID())
   const [revision, setRevision] = useState(0)
   const load = useCallback(() => allWarehouses(api), [api, revision])
   const warehouses = useResource(load)
@@ -110,6 +62,7 @@ function ScanDialog({ target, onClose, onSuccess }: {
         if (requiresDestination && !warehouse_id) throw new Error('Chọn kho nhận hàng.')
         return api.scanTrackingEvent(shipmentId, {
           status_code: status, from_warehouse_id: Number(form.get('from_warehouse_id')) || undefined, warehouse_id,
+          note: String(form.get('note') ?? '').trim() || undefined, request_key: requestKey,
         })
       }}>
       <p className={codeText}>{target.code}</p>
@@ -131,15 +84,15 @@ function ScanDialog({ target, onClose, onSuccess }: {
           <select className="field" name="warehouse_id" required={requiresDestination}><WarehouseOptions warehouses={options} /></select>
         </label>
       </div>
-      {status === 'RETURNED' && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
-        Hàng hoàn sẽ được nhập lại vào kho đến.
-      </p>}
+      <label className={labelStyle}>{status === 'DELIVERY_FAILED' ? 'Lý do giao thất bại' : 'Ghi chú'}
+        <textarea className="field" name="note" maxLength={1000} required={status === 'DELIVERY_FAILED'} />
+      </label>
     </MutationForm>
   )
 }
 
 function TrackingResult({ tracking, onScan }: { tracking: ShipmentTrackingResponse; onScan?: (target: ScanTarget) => void }) {
-  const { current_warehouse, current_status, delivered_at, order_id, events, tracking_code, shipment_id } = tracking
+  const { current_warehouse, current_status, delivered_at, events, tracking_code, shipment_id } = tracking
 
   function warehouseLabel(id: number) {
     return id === current_warehouse?.warehouse_id ? current_warehouse.warehouse_name : 'Kho #' + id
@@ -153,7 +106,7 @@ function TrackingResult({ tracking, onScan }: { tracking: ShipmentTrackingRespon
           <Badge status={current_status} />
         </div>
         <dl className="grid gap-3 text-sm text-slate-700 sm:grid-cols-3">
-          <div><dt className="text-slate-500">Đơn hàng</dt><dd>#{order_id}</dd></div>
+          <div><dt className="text-slate-500">ID xử lý vận đơn</dt><dd>#{shipment_id}</dd></div>
           <div><dt className="text-slate-500">Kho hiện tại</dt><dd>{current_warehouse?.warehouse_name ?? '—'}</dd></div>
           <div><dt className="text-slate-500">Thời gian giao</dt><dd>{delivered_at ? dateFormat.format(new Date(delivered_at)) : '—'}</dd></div>
         </dl>
@@ -170,6 +123,7 @@ function TrackingResult({ tracking, onScan }: { tracking: ShipmentTrackingRespon
           <ol aria-label="Lịch sử giao hàng" className="ml-2 grid gap-5 border-l-2 border-indigo-100 pl-6">
             {events.map((event) => <li key={event.event_id} className="relative grid gap-1 before:absolute before:top-1.5 before:-left-[31px] before:size-3 before:rounded-full before:border-2 before:border-white before:bg-indigo-500">
               <p className="text-sm font-semibold text-slate-900">{event.status_name}</p>
+              {event.note && <p className="text-sm text-slate-700">{event.note}</p>}
               {(event.from_warehouse_id !== null || event.warehouse_id !== null) && <p className="text-sm text-slate-700">
                 {event.from_warehouse_id !== null && warehouseLabel(event.from_warehouse_id)}
                 {event.from_warehouse_id !== null && event.warehouse_id !== null && ' → '}
@@ -185,18 +139,36 @@ function TrackingResult({ tracking, onScan }: { tracking: ShipmentTrackingRespon
   )
 }
 
+function PublicTrackingResult({ tracking }: { tracking: PublicShipmentTrackingResponse }) {
+  return <article className={panel + ' grid gap-4 p-4 sm:p-6'}>
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <h2 className="break-all font-mono text-xl font-semibold text-slate-900">{tracking.tracking_code}</h2>
+      <Badge status={tracking.current_status} label={tracking.current_status_name} />
+    </header>
+    {tracking.current_warehouse && <p className="text-sm text-slate-700">{tracking.current_warehouse.warehouse_name} · {tracking.current_warehouse.address}</p>}
+    {tracking.delivered_at && <p className="text-sm text-slate-700">Đã giao: {dateFormat.format(new Date(tracking.delivered_at))}</p>}
+    <ol aria-label="Lịch sử giao hàng" className="grid gap-4">
+      {tracking.events.map((event, index) => <li key={index} className="border-l-2 border-slate-200 pl-4">
+        <p className="text-sm font-semibold text-slate-900">{event.status_name}</p>
+        <p className="text-sm text-slate-600">{event.area}</p>
+        <time className="text-xs text-slate-500" dateTime={event.occurred_at}>{dateFormat.format(new Date(event.occurred_at))}</time>
+      </li>)}
+    </ol>
+  </article>
+}
+
 export function ShipmentsPage() {
   const { api, claims } = useAuth()
   const canManage = claims?.role === 'STAFF' || claims?.role === 'ADMIN'
-  const [input, setInput] = useState('')
-  const [query, setQuery] = useState<{ code: string }>()
-  const [dispatch, setDispatch] = useState(false)
-  const [newShipment, setNewShipment] = useState<Shipment>()
+  const initialCode = new URLSearchParams(window.location.hash.split('?')[1] ?? '').get('code')?.trim() ?? ''
+  const [input, setInput] = useState(initialCode)
+  const [query, setQuery] = useState<{ code: string } | undefined>(initialCode ? { code: initialCode } : undefined)
   const [scan, setScan] = useState<ScanTarget>()
   const load = useCallback(async () => {
     if (!query) throw new Error('Nhập mã vận đơn.')
-    return (await api.getShipmentByTrackingCode(query.code)).data
-  }, [api, query])
+    return canManage ? (await api.getShipmentByTrackingCode(query.code)).data
+      : (await api.getPublicShipmentByTrackingCode(query.code)).data
+  }, [api, query, canManage])
   const tracking = useResource(query ? load : null)
   useLoadErrorToast(tracking.error, 'Không thể tra cứu vận đơn')
   const canScanAtDestination = canManage && query && tracking.error instanceof ApiClientError &&
@@ -219,9 +191,6 @@ export function ShipmentsPage() {
     <div className="grid gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold text-slate-900">Vận đơn &amp; Hành trình</h1>
-        {canManage && <button className="primary-button inline-flex items-center gap-2" type="button" onClick={() => setDispatch(true)}>
-          <Truck size={17} aria-hidden="true" /> Tạo vận đơn và xuất kho
-        </button>}
       </div>
       <section className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-6 sm:p-8">
         <h2 className="text-xl font-semibold text-slate-900 sm:text-2xl">Tra cứu hành trình vận đơn</h2>
@@ -235,21 +204,15 @@ export function ShipmentsPage() {
           </button>
         </form>
       </section>
-      {newShipment && <section className={panel + ' flex flex-wrap items-center justify-between gap-3 px-4 py-3'}>
-        <p className="text-sm text-slate-700">
-          Đã tạo vận đơn <strong className={codeText}>{newShipment.tracking_code}</strong> · ID #{newShipment.shipment_id}
-        </p>
-        <button type="button" className={secondaryButton} onClick={() => lookup(newShipment.tracking_code)}>Xem hành trình</button>
-      </section>}
       {query && <DataState {...tracking} empty="Không có thông tin vận đơn." retry={() => lookup(query.code)}>
-        {tracking.data && <TrackingResult tracking={tracking.data}
-          onScan={canManage && !['DELIVERED', 'RETURNED'].includes(tracking.data.current_status) ? setScan : undefined} />}
+        {tracking.data && ('shipment_id' in tracking.data ? <TrackingResult tracking={tracking.data}
+          onScan={canManage && !['DELIVERED', 'RETURNED', 'CANCELLED'].includes(tracking.data.current_status) ? setScan : undefined} />
+          : <PublicTrackingResult tracking={tracking.data} />)}
       </DataState>}
       {canScanAtDestination && <button type="button" className={secondaryButton + ' justify-self-start'}
         onClick={() => setScan({ code: query.code })}>
         <ScanLine size={17} aria-hidden="true" /> Quét mã cập nhật hành trình
       </button>}
-      {dispatch && <DispatchDialog onClose={() => setDispatch(false)} onDispatch={setNewShipment} />}
       {scan && <ScanDialog target={scan} onClose={() => setScan(undefined)}
         onSuccess={() => { setScan(undefined); lookup(scan.code) }} />}
     </div>

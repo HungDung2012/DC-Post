@@ -18,18 +18,10 @@ func NewShipmentRepository(pool *pgxpool.Pool) *ShipmentRepository {
 	return &ShipmentRepository{pool: pool}
 }
 
-const shipmentColumns = `shipment_id, order_id, tracking_code, shipper_id, status_id, current_warehouse_id,
-	(cod_amount * 100)::bigint, delivered_at, source_type, external_customer_id, COALESCE(pickup_method, ''),
-	drop_off_warehouse_id, created_at, updated_at`
+const shipmentColumns = `shipment_id, tracking_code, shipper_id, status_id, current_warehouse_id, delivered_at, accepted_at, updated_at`
 
 func (r *ShipmentRepository) Create(ctx context.Context, s *domain.Shipment) error {
-	err := GetQuerier(ctx, r.pool).QueryRow(ctx, `INSERT INTO shipments
-		(order_id, tracking_code, shipper_id, status_id, current_warehouse_id, cod_amount, delivered_at,
-		 source_type, external_customer_id, pickup_method, drop_off_warehouse_id)
-		VALUES ($1,$2,$3,$4,$5,$6::bigint::numeric / 100,$7,$8,$9,NULLIF($10,''),$11)
-		RETURNING shipment_id, created_at, updated_at`,
-		s.OrderID, s.TrackingCode, s.ShipperID, s.StatusID, s.CurrentWarehouseID, s.CODAmount, s.DeliveredAt,
-		s.SourceType, s.ExternalCustomerID, s.PickupMethod, s.DropOffWarehouseID).Scan(&s.ID, &s.CreatedAt, &s.UpdatedAt)
+	err := GetQuerier(ctx, r.pool).QueryRow(ctx, `INSERT INTO shipment_operations (tracking_code,shipper_id,status_id,current_warehouse_id,delivered_at) VALUES ($1,$2,$3,$4,$5) RETURNING shipment_id,accepted_at,updated_at`, s.TrackingCode, s.ShipperID, s.StatusID, s.CurrentWarehouseID, s.DeliveredAt).Scan(&s.ID, &s.CreatedAt, &s.UpdatedAt)
 	return businessCodeError(err, "shipments_tracking_code_key")
 }
 
@@ -42,10 +34,6 @@ func (r *ShipmentRepository) GetByIDForUpdate(ctx context.Context, id int) (*dom
 		return nil, errors.New("locking a shipment requires a transaction")
 	}
 	return r.getShipment(ctx, "shipment_id = $1 FOR UPDATE", id)
-}
-
-func (r *ShipmentRepository) GetByOrderID(ctx context.Context, id int) (*domain.Shipment, error) {
-	return r.getShipment(ctx, "order_id = $1 ORDER BY shipment_id LIMIT 1", id)
 }
 
 func (r *ShipmentRepository) GetByTrackingCode(ctx context.Context, code string) (*domain.Shipment, error) {
@@ -68,7 +56,7 @@ func (r *ShipmentRepository) GetPublicTracking(ctx context.Context, code string)
 		       w.warehouse_name, COALESCE(w.address, ''),
 		       COALESCE(es.status_code, ''), COALESCE(es.status_name, ''), e.scanned_at,
 		       ew.warehouse_name, COALESCE(ew.address, '')
-		FROM shipments s
+		FROM shipment_operations s
 		JOIN shipment_statuses ss ON ss.status_id = s.status_id
 		LEFT JOIN warehouses w ON w.warehouse_id = s.current_warehouse_id
 		LEFT JOIN shipment_tracking_events e ON e.shipment_id = s.shipment_id
@@ -122,9 +110,9 @@ func (r *ShipmentRepository) GetPublicTracking(ctx context.Context, code string)
 
 func (r *ShipmentRepository) getShipment(ctx context.Context, where string, value any) (*domain.Shipment, error) {
 	var s domain.Shipment
-	err := GetQuerier(ctx, r.pool).QueryRow(ctx, "SELECT "+shipmentColumns+" FROM shipments WHERE "+where, value).
-		Scan(&s.ID, &s.OrderID, &s.TrackingCode, &s.ShipperID, &s.StatusID, &s.CurrentWarehouseID, &s.CODAmount, &s.DeliveredAt,
-			&s.SourceType, &s.ExternalCustomerID, &s.PickupMethod, &s.DropOffWarehouseID, &s.CreatedAt, &s.UpdatedAt)
+	err := GetQuerier(ctx, r.pool).QueryRow(ctx, "SELECT "+shipmentColumns+" FROM shipment_operations WHERE "+where, value).
+		Scan(&s.ID, &s.TrackingCode, &s.ShipperID, &s.StatusID, &s.CurrentWarehouseID, &s.DeliveredAt, &s.CreatedAt, &s.UpdatedAt)
+	s.SourceType = domain.ShipmentSourceCustomerParcel
 	if err != nil {
 		return nil, repositoryRowError(err)
 	}
@@ -132,46 +120,13 @@ func (r *ShipmentRepository) getShipment(ctx context.Context, where string, valu
 }
 
 func (r *ShipmentRepository) Update(ctx context.Context, s *domain.Shipment) error {
-	return repositoryRowError(GetQuerier(ctx, r.pool).QueryRow(ctx, `UPDATE shipments
-  SET shipper_id = $2, status_id = $3, current_warehouse_id = $4, cod_amount = $5::bigint::numeric / 100,
-      delivered_at = $6, updated_at = clock_timestamp()
-  WHERE shipment_id = $1 RETURNING updated_at`, s.ID, s.ShipperID, s.StatusID, s.CurrentWarehouseID, s.CODAmount, s.DeliveredAt).Scan(&s.UpdatedAt))
+	return repositoryRowError(GetQuerier(ctx, r.pool).QueryRow(ctx, `UPDATE shipment_operations SET shipper_id=$2,status_id=$3,current_warehouse_id=$4,delivered_at=$5,updated_at=clock_timestamp() WHERE shipment_id=$1 RETURNING updated_at`, s.ID, s.ShipperID, s.StatusID, s.CurrentWarehouseID, s.DeliveredAt).Scan(&s.UpdatedAt))
 }
 
 func (r *ShipmentRepository) GetStatusByID(ctx context.Context, id int) (*domain.ShipmentStatus, error) {
 	return r.getStatus(ctx, "status_id", id)
 }
 
-func (r *ShipmentRepository) CountByExternalCustomerStatus(ctx context.Context, customerID int64, from, before *time.Time) (map[string]int64, error) {
-	rows, err := GetQuerier(ctx, r.pool).Query(ctx, `
-		SELECT ss.status_code, COUNT(*)
-		FROM shipments s
-		JOIN shipment_statuses ss ON ss.status_id = s.status_id
-		WHERE s.external_customer_id = $1
-		  AND ($2::timestamptz IS NULL OR s.created_at >= $2)
-		  AND ($3::timestamptz IS NULL OR s.created_at < $3)
-		GROUP BY ss.status_code`, customerID, ceilTimestampBound(from), ceilTimestampBound(before))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	counts := make(map[string]int64)
-	for rows.Next() {
-		var code string
-		var count int64
-		if err := rows.Scan(&code, &count); err != nil {
-			return nil, err
-		}
-		counts[code] = count
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return counts, nil
-}
-
-// PostgreSQL stores timestamps on a microsecond grid. Rounding each bound
-// upward preserves both >= from and < before for sub-microsecond inputs.
 func ceilTimestampBound(value *time.Time) *time.Time {
 	if value == nil {
 		return nil
@@ -197,53 +152,19 @@ func (r *ShipmentRepository) getStatus(ctx context.Context, column string, value
 	return &s, nil
 }
 
-func (r *ShipmentRepository) CreateItems(ctx context.Context, items []domain.ShipmentItem) error {
-	db := GetQuerier(ctx, r.pool)
-	for i := range items {
-		item := &items[i]
-		err := db.QueryRow(ctx, `INSERT INTO shipment_items (shipment_id, order_item_id, quantity)
-   VALUES ($1,$2,$3) RETURNING shipment_item_id`, item.ShipmentID, item.OrderItemID, item.Quantity).Scan(&item.ID)
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (r *ShipmentRepository) ListItems(ctx context.Context, id int) ([]domain.ShipmentItem, error) {
-	rows, err := GetQuerier(ctx, r.pool).Query(ctx, `SELECT shipment_item_id, shipment_id, order_item_id, quantity
-  FROM shipment_items WHERE shipment_id = $1 ORDER BY shipment_item_id`, id)
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.ShipmentItem, error) {
-		var i domain.ShipmentItem
-		err := row.Scan(&i.ID, &i.ShipmentID, &i.OrderItemID, &i.Quantity)
-		return i, err
-	})
-}
-
 func (r *ShipmentRepository) CreateTrackingEvent(ctx context.Context, e *domain.ShipmentTrackingEvent) error {
-	// Parcel operations can wait on a shipment lock after their transaction starts.
-	// Timestamp those events when they are recorded so their history follows mutation order.
-	return GetQuerier(ctx, r.pool).QueryRow(ctx, `INSERT INTO shipment_tracking_events
-		(shipment_id, status_id, warehouse_id, scanned_by, from_warehouse_id, scanned_at)
-		VALUES ($1,$2,$3,$4,$5, CASE WHEN EXISTS (
-			SELECT 1 FROM shipments WHERE shipment_id = $1 AND source_type = $6
-		) THEN clock_timestamp() ELSE NOW() END)
-		RETURNING event_id, scanned_at`,
-		e.ShipmentID, e.StatusID, e.WarehouseID, e.ScannedBy, e.FromWarehouseID, domain.ShipmentSourceCustomerParcel).Scan(&e.ID, &e.ScannedAt)
+	return GetQuerier(ctx, r.pool).QueryRow(ctx, `INSERT INTO shipment_tracking_events (shipment_id,status_id,warehouse_id,scanned_by,from_warehouse_id,scanned_at,note,assigned_shipper_id) VALUES ($1,$2,$3,$4,$5,clock_timestamp(),$6,$7) RETURNING event_id,scanned_at`, e.ShipmentID, e.StatusID, e.WarehouseID, e.ScannedBy, e.FromWarehouseID, e.Note, e.AssignedShipperID).Scan(&e.ID, &e.ScannedAt)
 }
 
 func (r *ShipmentRepository) ListTrackingEvents(ctx context.Context, id int) ([]domain.ShipmentTrackingEvent, error) {
-	rows, err := GetQuerier(ctx, r.pool).Query(ctx, `SELECT event_id, shipment_id, status_id, warehouse_id, scanned_by, from_warehouse_id, scanned_at
+	rows, err := GetQuerier(ctx, r.pool).Query(ctx, `SELECT event_id, shipment_id, status_id, warehouse_id, scanned_by, from_warehouse_id, scanned_at, note, assigned_shipper_id
   FROM shipment_tracking_events WHERE shipment_id = $1 ORDER BY scanned_at DESC, event_id DESC`, id)
 	if err != nil {
 		return nil, err
 	}
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.ShipmentTrackingEvent, error) {
 		var e domain.ShipmentTrackingEvent
-		err := row.Scan(&e.ID, &e.ShipmentID, &e.StatusID, &e.WarehouseID, &e.ScannedBy, &e.FromWarehouseID, &e.ScannedAt)
+		err := row.Scan(&e.ID, &e.ShipmentID, &e.StatusID, &e.WarehouseID, &e.ScannedBy, &e.FromWarehouseID, &e.ScannedAt, &e.Note, &e.AssignedShipperID)
 		return e, err
 	})
 }

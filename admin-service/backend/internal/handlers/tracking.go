@@ -118,7 +118,7 @@ func ListTrackingLocations(c *gin.Context) {
 	locations := make([]trackingLocationDTO, 0)
 	err := db().WithContext(ctx).Table("shipper_locations AS sl").
 		Select("sl.user_id AS user_id, u.full_name, COALESCE(s.vehicle_plate, '') AS vehicle_plate, COALESCE(s.area, '') AS area, sl.latitude, sl.longitude, sl.accuracy_m, sl.speed_mps, sl.heading_deg, sl.recorded_at, sl.received_at").
-		Joins("JOIN users u ON u.user_id = sl.user_id").
+		Joins("JOIN staff_accounts u ON u.user_id = sl.user_id").
 		Joins("LEFT JOIN shippers s ON s.user_id = u.user_id AND s.deleted_at IS NULL").
 		Where("u.status = ?", "active").
 		Order("sl.received_at DESC").

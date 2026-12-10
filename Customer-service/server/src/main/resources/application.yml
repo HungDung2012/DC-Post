@@ -67,6 +67,9 @@ customer:
     read-timeout: 10s
   internal:
     services:
+      warehouse-read:
+        api-key: ${INTERNAL_WAREHOUSE_READ_API_KEY:}
+        permissions: [SHIPMENT_READ]
       counter:
         api-key: ${INTERNAL_COUNTER_API_KEY:}
         permissions: [COUNTER_SHIPMENT_CREATE]

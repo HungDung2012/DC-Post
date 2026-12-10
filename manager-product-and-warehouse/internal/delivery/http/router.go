@@ -11,7 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func NewRouter(secret, internalAPIKey string, products *handler.ProductHandler, warehouses *handler.WarehouseHandler, orders *handler.OrderHandler, shipments *handler.ShipmentHandler) *gin.Engine {
+func NewRouter(secret, internalAPIKey string, products *handler.ProductHandler, warehouses *handler.WarehouseHandler, shipments *handler.ShipmentHandler) *gin.Engine {
 	router := gin.New()
 	router.Use(middleware.RecoveryLogger(), middleware.CORS())
 	router.GET("/health", func(c *gin.Context) {
@@ -34,8 +34,12 @@ func NewRouter(secret, internalAPIKey string, products *handler.ProductHandler, 
 	internal.PUT("/shipments/submissions/:tracking_code/shipper", shipments.AssignCustomerParcelShipper)
 	internal.GET("/customers/:customer_id/shipments/summary", shipments.GetCustomerShipmentSummary)
 
+	internal.GET("/shippers/:staff_id/assignments", shipments.ListAssignments)
+	internal.PATCH("/shippers/:staff_id/assignments/:shipment_id/status", shipments.UpdateAssignmentStatus)
+	internal.GET("/shippers/:staff_id/references", shipments.GetShipperReferences)
+
 	api := router.Group("/api/v1", middleware.JWTAuth(secret))
-	allRoles := middleware.RequireRoles(usecase.RoleCustomer, usecase.RoleStaff, usecase.RoleAdmin)
+	allRoles := middleware.RequireRoles(usecase.RoleStaff, usecase.RoleAdmin)
 	staffOrAdmin := middleware.RequireRoles(usecase.RoleStaff, usecase.RoleAdmin)
 	adminOnly := middleware.RequireRoles(usecase.RoleAdmin)
 
@@ -55,18 +59,10 @@ func NewRouter(secret, internalAPIKey string, products *handler.ProductHandler, 
 	api.POST("/inventory/adjust", staffOrAdmin, warehouses.AdjustStock)
 	api.GET("/inventory/transactions", staffOrAdmin, warehouses.ListInventoryTransactions)
 
-	api.POST("/orders", allRoles, orders.CreateOrder)
-	api.GET("/orders", allRoles, orders.ListOrders)
-	api.GET("/orders/:order_id", allRoles, orders.GetOrderDetail)
-	api.PATCH("/orders/:order_id/status", staffOrAdmin, orders.UpdateOrderStatus)
-	api.GET("/orders/:order_id/status-history", allRoles, orders.GetOrderStatusHistory)
-	api.POST("/orders/:order_id/cancel", allRoles, orders.CancelOrder)
-	api.POST("/orders/:order_id/payment/confirm", staffOrAdmin, orders.ConfirmPayment)
-	api.PATCH("/refunds/:refund_id/status", staffOrAdmin, orders.UpdateRefundStatus)
-
-	api.POST("/shipments", staffOrAdmin, shipments.CreateShipment)
+	api.GET("/customer-parcels", staffOrAdmin, shipments.ListCustomerParcels)
+	api.GET("/customer-parcels/:tracking_code", staffOrAdmin, shipments.GetCustomerParcel)
 	api.POST("/shipments/:shipment_id/tracking-events", staffOrAdmin, shipments.ScanTrackingEvent)
-	api.GET("/shipments/tracking/:tracking_code", allRoles, shipments.GetShipmentByTrackingCode)
+	api.GET("/shipments/tracking/:tracking_code", staffOrAdmin, shipments.GetShipmentByTrackingCode)
 
 	return router
 }

@@ -1,5 +1,5 @@
 ﻿import {
-  ArrowRight, Boxes, CircleAlert, ClipboardList, Factory, Package, RefreshCw, Truck,
+  ArrowRight, Boxes, CircleAlert, ClipboardList, Factory, Package, RefreshCw,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useCallback, useState } from 'react'
@@ -13,8 +13,6 @@ import {
   allWarehouses, cell, codeText, currencyFormat, DataState, dateFormat, numberFormat, numericCell,
   panel, secondaryButton, Table, useResource,
 } from './pageSupport'
-
-const activeOrders = ['PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPING']
 
 async function countLowStock(api: ApiClient, warehouses: Warehouse[]) {
   let total = 0
@@ -57,16 +55,10 @@ export function DashboardPage() {
   const operator = claims?.role === 'ADMIN' || claims?.role === 'STAFF'
   const customer = claims?.role === 'CUSTOMER'
   const [revision, setRevision] = useState(0)
-  const loadOrders = useCallback(() => api.listOrders({ page: 1, limit: 5 }), [api, revision])
-  const loadActive = useCallback(async () => {
-    const results = await Promise.all(activeOrders.map((status_code) => api.listOrders({ page: 1, limit: 1, status_code })))
-    const totals = results.map(({ meta }) => meta.total_items)
-    return { waiting: totals[0] + totals[1] + totals[2], shipping: totals[3] }
-  }, [api, revision])
+  const loadOrders = useCallback(async () => (await api.listCustomerParcels({ page: 1, limit: 5 })).data, [api, revision])
   const loadProducts = useCallback(() => api.listProducts({ page: 1, limit: 5 }), [api, revision])
   const loadWarehouses = useCallback(() => allWarehouses(api), [api, revision])
-  const orders = useResource(loadOrders)
-  const active = useResource(loadActive)
+  const orders = useResource(operator ? loadOrders : null)
   const products = useResource(loadProducts)
   const warehouses = useResource(operator ? loadWarehouses : null)
   const warehouseList = warehouses.data?.warehouses
@@ -74,27 +66,21 @@ export function DashboardPage() {
   const lowStock = useResource(warehouseList ? loadLowStock : null)
   const refresh = () => setRevision((value) => value + 1)
   const low = lowStock.data
-  const loading = orders.loading || active.loading || products.loading || warehouses.loading || lowStock.loading
+  const loading = orders.loading || products.loading || warehouses.loading || lowStock.loading
 
   return (
     <div className="grid gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-100 bg-indigo-50/60 px-4 py-3">
         <p className="text-sm font-medium text-indigo-950">{customer
-          ? 'Theo dõi đơn hàng của bạn và xem danh mục sản phẩm.'
-          : 'Theo dõi tình trạng đơn hàng, mạng lưới kho và hàng sắp hết.'}</p>
+          ? 'Tra cứu hành trình vận đơn và xem danh mục sản phẩm.'
+          : 'Theo dõi đơn gửi, mạng lưới kho và hàng sắp hết.'}</p>
         <button type="button" className={secondaryButton} onClick={refresh} disabled={loading}>
           <RefreshCw size={15} aria-hidden="true" className={loading ? 'motion-safe:animate-spin' : undefined} /> Làm mới
         </button>
       </div>
-      <div className={'grid gap-3 md:grid-cols-2 ' + (operator ? 'xl:grid-cols-4' : 'xl:grid-cols-3')}>
-        <StatCard label={customer ? 'Tổng đơn hàng của bạn' : 'Tổng đơn hàng'} icon={ClipboardList}
-          value={count(orders.data?.meta.total_items)} />
-        <StatCard label="Đơn chờ xử lý / đang giao" icon={Truck}
-          value={count(active.data && active.data.waiting + active.data.shipping)}
-          detail={active.data && <div className="flex flex-wrap gap-1.5">
-            <Badge status="PENDING" label={count(active.data.waiting) + ' chờ xử lý'} />
-            <Badge status="SHIPPING" label={count(active.data.shipping) + ' đang giao'} />
-          </div>} />
+      <div className={'grid gap-3 md:grid-cols-2 ' + (operator ? 'xl:grid-cols-3' : 'xl:grid-cols-1')}>
+        {operator && <StatCard label="Tổng đơn gửi" icon={ClipboardList}
+          value={count(orders.data?.pagination.total)} />}
         {operator && <StatCard label="Tổng kho / bưu cục" icon={Factory} value={count(warehouses.data?.total)} />}
         <StatCard label="Tổng sản phẩm" icon={Package} value={count(products.data?.meta.total_items)}
           detail={operator && low && (
@@ -111,32 +97,32 @@ export function DashboardPage() {
             </div>
           )} />
       </div>
-      {(active.error || warehouses.error || (!customer && products.error)) && (
+      {(orders.error || warehouses.error || (!customer && products.error)) && (
         <section className={panel}>
-          <DataState loading={false} error={active.error ?? warehouses.error ?? products.error} empty="" retry={refresh} />
+          <DataState loading={false} error={orders.error ?? warehouses.error ?? products.error} empty="" retry={refresh} />
         </section>
       )}
       <div className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_17rem]">
-        <section className={panel}>
-          <h2 className="px-4 py-3 font-semibold text-slate-900">Đơn hàng gần đây</h2>
-          <DataState {...orders} empty="Chưa có đơn hàng." retry={refresh}>
-            {!!orders.data?.data.length && (
-              <Table label="Đơn hàng gần đây" headers={['Mã đơn', 'Trạng thái', 'Thời gian tạo', { label: 'Tổng tiền', numeric: true }]}>
-                {orders.data.data.map((order) => (
-                  <tr key={order.order_id}>
-                    <td className={cell}><span className={codeText}>{order.order_code}</span></td>
-                    <td className={cell + ' whitespace-nowrap'}><Badge status={order.status.status_code} label={order.status.status_name} /></td>
-                    <td className={cell + ' whitespace-nowrap'}>{dateFormat.format(new Date(order.created_at))}</td>
-                    <td className={numericCell + ' whitespace-nowrap font-medium text-slate-900'}>{currencyFormat.format(order.total_amount)}</td>
+        {operator && <section className={panel}>
+          <h2 className="px-4 py-3 font-semibold text-slate-900">Đơn gửi gần đây</h2>
+          <DataState {...orders} empty="Chưa có đơn gửi." retry={refresh}>
+            {!!orders.data?.items.length && (
+              <Table label="Đơn gửi gần đây" headers={['Mã vận đơn', 'Trạng thái', 'Thời gian tạo', { label: 'Phí vận chuyển', numeric: true }]}>
+                {orders.data.items.map(({ customer: { shipment }, operation }) => (
+                  <tr key={shipment.trackingCode}>
+                    <td className={cell}><span className={codeText}>{shipment.trackingCode}</span></td>
+                    <td className={cell + ' whitespace-nowrap'}><Badge status={operation?.current_status ?? 'AWAITING_RECEPTION'} label={operation ? undefined : 'Chờ tiếp nhận'} /></td>
+                    <td className={cell + ' whitespace-nowrap'}>{dateFormat.format(new Date(shipment.createdAt))}</td>
+                    <td className={numericCell + ' whitespace-nowrap font-medium text-slate-900'}>{currencyFormat.format(shipment.shippingFee)}</td>
                   </tr>
                 ))}
               </Table>
             )}
           </DataState>
-        </section>
+        </section>}
         <section className={panel + ' grid gap-2 p-3'}>
           <h2 className="px-1 pb-1 text-sm font-semibold text-slate-900">Thao tác nhanh</h2>
-          <QuickLink href="#don-hang" icon={ClipboardList}>Xem đơn hàng</QuickLink>
+          <QuickLink href={operator ? '#don-hang' : '#van-don'} icon={ClipboardList}>{operator ? 'Xem đơn gửi' : 'Tra cứu vận đơn'}</QuickLink>
           {operator ? <>
             <QuickLink href="#ton-kho" icon={Boxes}>Quản lý tồn kho</QuickLink>
             <QuickLink href="#kho" icon={Factory}>Xem kho / bưu cục</QuickLink>

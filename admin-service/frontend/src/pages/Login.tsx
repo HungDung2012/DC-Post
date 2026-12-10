@@ -1,16 +1,12 @@
 import { useState } from 'react'
-import { Button, Card, Form, Input, Typography, message } from 'antd'
-import {
-  LockOutlined,
-  MailOutlined,
-  ContainerOutlined,
-  TruckOutlined,
-  InboxOutlined,
-  EnvironmentOutlined,
-  SafetyCertificateOutlined
-} from '@ant-design/icons'
+import { Button, Form, Input, Typography, message } from 'antd'
+import { LockOutlined, MailOutlined, TruckOutlined, EnvironmentOutlined, SafetyCertificateOutlined, ArrowRightOutlined } from '@ant-design/icons'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
+
+function ShipFlowMark() {
+  return <span className="shipflow-mark" aria-hidden="true"><i /><i /><i /></span>
+}
 
 export default function Login() {
   const { login } = useAuth()
@@ -27,9 +23,7 @@ export default function Login() {
       navigate(isAdmin ? '/' : '/delivery', { replace: true })
     } catch (error: any) {
       message.error(
-        error.response?.data?.message ||
-        error.message ||
-        'Không thể đăng nhập. Vui lòng kiểm tra thông tin.'
+        error.response?.data?.message || error.message || 'Không thể đăng nhập. Vui lòng kiểm tra thông tin.',
       )
     } finally {
       setBusy(false)
@@ -37,79 +31,38 @@ export default function Login() {
   }
 
   return (
-    <div className="login-page">
-      <div className="login-backdrop" aria-hidden="true" />
-      <div className="login-watermark" aria-hidden="true" />
-      <div className="login-orbit login-orbit-one" aria-hidden="true" />
-      <div className="login-orbit login-orbit-two" aria-hidden="true" />
-      <div className="login-decor login-decor-truck" aria-hidden="true"><TruckOutlined /></div>
-      <div className="login-decor login-decor-box" aria-hidden="true"><InboxOutlined /></div>
-      <div className="login-decor login-decor-pin" aria-hidden="true"><EnvironmentOutlined /></div>
-
-      <header className="login-topbar">
-        <div className="login-brand">
-          <div className="login-brand-emblem">
-            <img src="/ptit-logo-transparent.png" alt="Logo PTIT" />
-          </div>
-          <div className="login-brand-copy">
-            <div className="login-brand-subtitle">PTIT · SHIPMENT MANAGEMENT</div>
-            <div className="login-brand-title">Hệ thống Quản lý Vận đơn</div>
-          </div>
-        </div>
-        <div className="login-topbar-note">
-          <SafetyCertificateOutlined /> CỔNG THÔNG TIN NỘI BỘ
-        </div>
-      </header>
-
-      <main className="login-main">
-        <section className="login-story">
-          <div className="login-eyebrow"><span /> NỀN TẢNG QUẢN LÝ GIAO NHẬN</div>
-          <h1>Hệ thống Quản lý <span>Vận đơn</span></h1>
-          <p className="login-story-description">
-            Quản lý tài khoản, hồ sơ nhân viên vận chuyển và theo dõi tiến trình giao hàng
-            trên một nền tảng thống nhất, trực quan và an toàn.
-          </p>
-
+    <main className="login-page">
+      <section className="login-visual-panel">
+        <div className="login-visual-photo" aria-hidden="true" />
+        <div className="login-visual-shade" aria-hidden="true" />
+        <header className="login-brand-row">
+          <div className="login-brand-lockup"><ShipFlowMark /><span>ship<span>flow</span></span></div>
+          <span className="login-brand-caption">CỔNG QUẢN TRỊ VẬN CHUYỂN</span>
+        </header>
+        <div className="login-visual-content">
+          <span className="login-eyebrow"><i /> SHIPFLOW · ĐỒNG HÀNH CÙNG BẠN</span>
+          <Typography.Title>Gửi trọn niềm tin.<br /><span>Quản lý mỗi hành trình.</span></Typography.Title>
+          <p>Không gian điều hành dành cho đội ngũ quản trị và nhân viên vận chuyển. Kết nối thông tin, đồng bộ hành trình và nâng cao trải nghiệm giao nhận.</p>
           <div className="login-feature-list">
-            <div className="login-feature-item">
-              <span className="login-feature-icon"><TruckOutlined /></span>
-              <span><strong>Nhân viên vận chuyển</strong><small>Hồ sơ, phương tiện và trạng thái hoạt động</small></span>
-            </div>
-            <div className="login-feature-item">
-              <span className="login-feature-icon"><InboxOutlined /></span>
-              <span><strong>Theo dõi giao nhận</strong><small>Đơn được phân công và tiến trình giao hàng</small></span>
-            </div>
-            <div className="login-feature-item">
-              <span className="login-feature-icon"><SafetyCertificateOutlined /></span>
-              <span><strong>Phân quyền truy cập</strong><small>Tách biệt chức năng Quản trị viên và Shipper</small></span>
-            </div>
+            <div className="login-feature-item"><span><TruckOutlined /></span><div><strong>Quản lý nhân sự vận chuyển</strong><small>Hồ sơ, phương tiện và khu vực phụ trách</small></div></div>
+            <div className="login-feature-item"><span><EnvironmentOutlined /></span><div><strong>Theo dõi hành trình trực tiếp</strong><small>Vị trí Shipper được cập nhật theo thời gian thực</small></div></div>
+            <div className="login-feature-item"><span><SafetyCertificateOutlined /></span><div><strong>Phân quyền an toàn</strong><small>Không gian riêng cho Admin và Shipper</small></div></div>
+          </div>
+        </div>
+        <footer className="login-visual-footer"><span>© {new Date().getFullYear()} SHIPFLOW</span><span>Giao hàng đáng tin cậy, kết nối mọi miền Việt Nam</span></footer>
+      </section>
+
+      <section className="login-form-panel">
+        <div className="login-form-shell">
+          <div className="login-form-mobile-brand"><ShipFlowMark /><span>ship<span>flow</span></span></div>
+          <div className="login-form-heading">
+            <span className="login-form-kicker">CHÀO MỪNG BẠN QUAY TRỞ LẠI</span>
+            <Typography.Title level={2}>Đăng nhập</Typography.Title>
+            <Typography.Paragraph>Đăng nhập bằng tài khoản được cấp để tiếp tục sử dụng ShipFlow.</Typography.Paragraph>
           </div>
 
-          <div className="login-campus-caption">
-            <span className="login-campus-line" />
-            <span>HỌC VIỆN CÔNG NGHỆ BƯU CHÍNH VIỄN THÔNG</span>
-          </div>
-        </section>
-
-        <Card className="login-card" bordered={false}>
-          <div className="login-card-heading">
-            <div className="login-card-icon"><ContainerOutlined /></div>
-            <div className="login-card-kicker">PTIT SHIPMENT PORTAL</div>
-            <Typography.Title level={2} className="login-title">Đăng nhập hệ thống</Typography.Title>
-            <Typography.Paragraph className="login-description">
-              Vui lòng sử dụng tài khoản được cấp để tiếp tục.
-            </Typography.Paragraph>
-          </div>
-
-          <Form form={form} layout="vertical" onFinish={submit} size="large" requiredMark={false}>
-            <Form.Item
-              label="Địa chỉ Email"
-              name="email"
-              rules={[
-                { required: true, message: 'Vui lòng nhập email' },
-                { type: 'email', message: 'Email không hợp lệ' }
-              ]}
-            >
+          <Form form={form} layout="vertical" onFinish={submit} size="large" requiredMark={false} className="shipflow-login-form">
+            <Form.Item label="Địa chỉ email" name="email" rules={[{ required: true, message: 'Vui lòng nhập email' }, { type: 'email', message: 'Email không hợp lệ' }]}>
               <Input prefix={<MailOutlined />} placeholder="ten@gmail.com" autoComplete="username" />
             </Form.Item>
 
@@ -120,24 +73,14 @@ export default function Login() {
             >
               <Input.Password prefix={<LockOutlined />} placeholder="Nhập mật khẩu" autoComplete="current-password" />
             </Form.Item>
-
-            <Button type="primary" htmlType="submit" loading={busy} block className="login-submit">
-              Đăng nhập
-            </Button>
+            <Button type="primary" htmlType="submit" loading={busy} block className="login-submit">Đăng nhập hệ thống <ArrowRightOutlined /></Button>
           </Form>
 
-          <div className="login-card-footer">
-            <SafetyCertificateOutlined />
-            <span>Dành cho Quản trị viên và Nhân viên vận chuyển</span>
-          </div>
-        </Card>
-      </main>
-
-      <footer className="login-footer">
-        <span>© {new Date().getFullYear()} PTIT</span>
-        <span className="login-footer-dot" />
-        <span>Hệ thống Quản lý Vận đơn</span>
-      </footer>
-    </div>
+          <div className="login-access-note"><SafetyCertificateOutlined /><span>Tài khoản được cấp bởi quản trị viên hệ thống.</span></div>
+          <div className="login-role-pills"><span><i /> Quản trị viên</span><span><i /> Nhân viên vận chuyển</span></div>
+          <div className="login-form-bottom">Bằng việc đăng nhập, bạn đồng ý tuân thủ quy định sử dụng hệ thống ShipFlow.</div>
+        </div>
+      </section>
+    </main>
   )
 }

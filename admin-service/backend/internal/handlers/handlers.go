@@ -36,13 +36,8 @@ func isGmailAddress(value string) bool {
 }
 
 func hasOpenShipperAssignments(tx *gorm.DB, userID uint) (bool, error) {
-	var count int64
-	err := tx.Table("shipments AS sh").
-		Joins("JOIN orders o ON o.order_id = sh.order_id").
-		Joins("JOIN order_statuses os ON os.status_id = o.status_id").
-		Where("sh.shipper_id = ? AND os.status_code NOT IN ?", userID, []string{"DELIVERED", "FAILED", "CANCELLED"}).
-		Count(&count).Error
-	return count > 0, err
+	refs, err := warehouseReferences(tx.Statement.Context, userID)
+	return refs.OpenAssignments > 0, err
 }
 
 func assignRoles(tx *gorm.DB, user *models.User, names []string) error {
@@ -178,7 +173,7 @@ func ListUsers(c *gin.Context) {
 		limit = 10
 	}
 	q := strings.TrimSpace(c.Query("q"))
-	query := db().Model(&models.User{}).Preload("Roles").Where("EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.role_id = ur.role_id WHERE ur.user_id = users.user_id AND r.role_name IN ?)", []string{"Admin", "Shipper"})
+	query := db().Model(&models.User{}).Preload("Roles").Where("EXISTS (SELECT 1 FROM staff_account_roles ur JOIN staff_roles r ON r.role_id = ur.role_id WHERE ur.user_id = staff_accounts.user_id AND r.role_name IN ?)", []string{"Admin", "Shipper"})
 	if q != "" {
 		like := "%" + q + "%"
 		query = query.Where("full_name ILIKE ? OR email ILIKE ? OR phone ILIKE ?", like, like, like)
@@ -187,7 +182,7 @@ func ListUsers(c *gin.Context) {
 		query = query.Where("status = ?", status)
 	}
 	if role := c.Query("role"); role != "" {
-		query = query.Where("users.user_id IN (SELECT ur.user_id FROM user_roles ur JOIN roles r ON r.role_id=ur.role_id WHERE r.role_name=?)", role)
+		query = query.Where("staff_accounts.user_id IN (SELECT ur.user_id FROM staff_account_roles ur JOIN staff_roles r ON r.role_id=ur.role_id WHERE r.role_name=?)", role)
 	}
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -384,7 +379,7 @@ func ListShippers(c *gin.Context) {
 	query := db().Preload("User")
 	if q != "" {
 		like := "%" + q + "%"
-		query = query.Joins("JOIN users ON users.user_id = shippers.user_id").Where("users.full_name ILIKE ? OR users.email ILIKE ? OR users.phone ILIKE ? OR shippers.area ILIKE ?", like, like, like, like)
+		query = query.Joins("JOIN staff_accounts ON staff_accounts.user_id = shippers.user_id").Where("staff_accounts.full_name ILIKE ? OR staff_accounts.email ILIKE ? OR staff_accounts.phone ILIKE ? OR shippers.area ILIKE ?", like, like, like, like)
 	}
 	if err := query.Order("shipper_id DESC").Find(&rows).Error; err != nil {
 		bad(c, 500, "Không thể tải danh sách nhân viên vận chuyển")
@@ -560,39 +555,16 @@ func DeleteShipper(c *gin.Context) {
 			return errors.New("Không thể tự khóa hoặc thu hồi quyền Admin của chính mình")
 		}
 
-		hasOpen, err := hasOpenShipperAssignments(tx, user.UserID)
+		refs, err := warehouseReferences(tx.Statement.Context, user.UserID)
 		if err != nil {
 			return err
 		}
-		if hasOpen {
+
+		if refs.OpenAssignments > 0 {
 			return errors.New("Không thể xóa nhân viên khi còn vận đơn chưa hoàn tất. Vui lòng hoàn tất hoặc xử lý các đơn đang giao trước")
 		}
 
-		// Check all user foreign-key references that must remain valid for audit/history.
-		references := []struct {
-			table  string
-			column string
-		}{
-			{table: "shipments", column: "shipper_id"},
-			{table: "shipment_tracking_events", column: "scanned_by"},
-			{table: "order_status_history", column: "changed_by"},
-			{table: "warehouse_staff", column: "user_id"},
-			{table: "inventory_transactions", column: "performed_by"},
-			{table: "orders", column: "customer_id"},
-			{table: "shops", column: "user_id"},
-		}
-
-		var hasHistory bool
-		for _, ref := range references {
-			var count int64
-			if err := tx.Table(ref.table).Where(ref.column+" = ?", user.UserID).Count(&count).Error; err != nil {
-				return err
-			}
-			if count > 0 {
-				hasHistory = true
-				break
-			}
-		}
+		hasHistory := refs.HasHistory
 
 		var shipperRole models.Role
 		if err := tx.Where("role_name = ?", "Shipper").First(&shipperRole).Error; err != nil {

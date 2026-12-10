@@ -12,6 +12,7 @@ import (
 
 	"dc-post/manager-product-and-warehouse/internal/domain"
 	"dc-post/manager-product-and-warehouse/internal/dto"
+	"dc-post/manager-product-and-warehouse/internal/owner"
 	"dc-post/manager-product-and-warehouse/pkg/apperror"
 )
 
@@ -72,29 +73,11 @@ func (uc *ShipmentUsecase) SubmitCustomerParcel(ctx context.Context, key string,
 		if err != nil {
 			return err
 		}
-		shipment := domain.Shipment{
-			TrackingCode: req.TrackingCode, SourceType: domain.ShipmentSourceCustomerParcel,
-			PickupMethod:       req.PickupMethod,
-			DropOffWarehouseID: req.DropOffWarehouseID, CurrentWarehouseID: req.DropOffWarehouseID, StatusID: status.ID,
-		}
-		if req.ExternalCustomerID > 0 {
-			shipment.ExternalCustomerID = &req.ExternalCustomerID
+		shipment := domain.Shipment{TrackingCode: req.TrackingCode, SourceType: domain.ShipmentSourceCustomerParcel, StatusID: status.ID}
+		if req.PickupMethod == "DROP_OFF" {
+			shipment.CurrentWarehouseID = req.DropOffWarehouseID
 		}
 		if err := uc.shipments.Create(ctx, &shipment); err != nil {
-			return err
-		}
-		itemsJSON, err := json.Marshal(items)
-		if err != nil {
-			return err
-		}
-		detail := domain.CustomerParcelDetail{
-			ShipmentID: shipment.ID,
-			SenderName: req.SenderName, SenderPhone: req.SenderPhone, SenderAddress: req.SenderAddress,
-			RecipientName: req.RecipientName, RecipientPhone: req.RecipientPhone, RecipientAddress: req.RecipientAddress,
-			WeightKg: req.WeightKg, LengthCm: req.LengthCm, WidthCm: req.WidthCm, HeightCm: req.HeightCm,
-			Note: req.Note, ItemsJSON: itemsJSON,
-		}
-		if err := uc.shipments.CreateParcelDetail(ctx, &detail); err != nil {
 			return err
 		}
 		event := domain.ShipmentTrackingEvent{ShipmentID: shipment.ID, StatusID: status.ID, WarehouseID: shipment.CurrentWarehouseID}
@@ -279,7 +262,14 @@ func (uc *ShipmentUsecase) internalTracking(ctx context.Context, shipment *domai
 	public, err := uc.GetPublicTracking(ctx, shipment.TrackingCode)
 	result := dto.InternalShipmentTrackingResponse{PublicShipmentTrackingResponse: public, SourceType: shipment.SourceType}
 	if shipment.SourceType == domain.ShipmentSourceCustomerParcel {
-		result.ExternalCustomerID = shipment.ExternalCustomerID
+		if uc.customer == nil {
+			return result, owner.ErrUnavailable
+		}
+		canonical, lookupErr := uc.customer.Get(ctx, shipment.TrackingCode)
+		if lookupErr != nil {
+			return result, lookupErr
+		}
+		result.ExternalCustomerID = canonical.CustomerID
 		result.ShipperUserID = shipment.ShipperID
 	}
 	return result, err
@@ -292,6 +282,9 @@ func (uc *ShipmentUsecase) AssignCustomerParcelShipper(ctx context.Context, code
 	code = strings.TrimSpace(code)
 	if code == "" || !validID(req.ShipperUserID) {
 		return result, apperror.ErrInvalidRequest
+	}
+	if err := uc.requireShipper(ctx, req.ShipperUserID); err != nil {
+		return result, err
 	}
 	err := uc.tx.WithTransaction(ctx, func(ctx context.Context) error {
 		shipment, err := uc.shipments.GetByTrackingCodeForUpdate(ctx, code)
@@ -312,6 +305,10 @@ func (uc *ShipmentUsecase) AssignCustomerParcelShipper(ctx context.Context, code
 		if shipment.ShipperID == nil || *shipment.ShipperID != req.ShipperUserID {
 			shipment.ShipperID = &req.ShipperUserID
 			if err := uc.shipments.Update(ctx, shipment); err != nil {
+				return err
+			}
+			event := domain.ShipmentTrackingEvent{ShipmentID: shipment.ID, StatusID: shipment.StatusID, WarehouseID: shipment.CurrentWarehouseID, AssignedShipperID: shipment.ShipperID, Note: "Assigned shipper"}
+			if err := uc.shipments.CreateTrackingEvent(ctx, &event); err != nil {
 				return err
 			}
 		}

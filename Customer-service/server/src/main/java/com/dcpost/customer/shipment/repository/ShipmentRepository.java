@@ -14,6 +14,10 @@ import org.springframework.data.jpa.repository.Lock;
 import jakarta.persistence.LockModeType;
 
 public interface ShipmentRepository extends JpaRepository<Shipment, Long>, JpaSpecificationExecutor<Shipment> {
+    @EntityGraph(attributePaths = "items")
+    Optional<Shipment> findByTrackingCode(String trackingCode);
+    @EntityGraph(attributePaths = "items")
+    List<Shipment> findByTrackingCodeIn(List<String> trackingCodes);
     @Query(value="""
         SELECT shipment_id FROM shipments WHERE cancellation_status IN ('REQUESTED','UNKNOWN')
           AND (cancellation_next_check_at IS NULL OR cancellation_next_check_at<=:now)

@@ -7,13 +7,15 @@ import (
 	"slices"
 
 	"dc-post/manager-product-and-warehouse/internal/domain"
+	"dc-post/manager-product-and-warehouse/internal/owner"
 	"dc-post/manager-product-and-warehouse/pkg/apperror"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type WarehouseRepository struct {
-	pool *pgxpool.Pool
+	staff *owner.StaffClient
+	pool  *pgxpool.Pool
 }
 
 var _ domain.WarehouseRepository = (*WarehouseRepository)(nil)
@@ -68,14 +70,19 @@ func (r *WarehouseRepository) UpdateWarehouse(ctx context.Context, w *domain.War
 	return repositoryRowError(err)
 }
 
-// StaffUserExists checks the user reference in the shared identity table.
+func (r *WarehouseRepository) SetStaffOwner(staff *owner.StaffClient) { r.staff = staff }
 func (r *WarehouseRepository) StaffUserExists(ctx context.Context, userID int) (bool, error) {
-	var id int
-	err := GetQuerier(ctx, r.pool).QueryRow(ctx, "SELECT user_id FROM users WHERE user_id = $1 FOR KEY SHARE", userID).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
+	if r.staff == nil {
+		return false, owner.ErrUnavailable
+	}
+	staff, err := r.staff.Get(ctx, userID)
+	if errors.Is(err, apperror.ErrResourceNotFound) {
 		return false, nil
 	}
-	return err == nil, err
+	if err != nil {
+		return false, err
+	}
+	return staff.Active, nil
 }
 
 func (r *WarehouseRepository) AssignStaff(ctx context.Context, staff domain.WarehouseStaff) error {

@@ -76,7 +76,7 @@ func expectResponse(t *testing.T, rec *httptest.ResponseRecorder, status int, fr
 }
 
 func TestProductRoutes(t *testing.T) {
-	router := delivery.NewRouter(jwtSecret, "", handler.NewProductHandler(productMock{t: t}), handler.NewWarehouseHandler(nil), handler.NewOrderHandler(nil), handler.NewShipmentHandler(nil))
+	router := delivery.NewRouter(jwtSecret, "", handler.NewProductHandler(productMock{t: t}), handler.NewWarehouseHandler(nil), handler.NewShipmentHandler(nil))
 	const body = `{"product_code":"P-1","product_name":"Box","unit_price":12.5}`
 	expectResponse(t, request(t, router, "GET", "/health", "", ""), 200, `"status":"ok"`)
 	expectResponse(t, request(t, router, "POST", "/api/v1/products", "", body), 401, "ERR_UNAUTHORIZED")
@@ -84,9 +84,9 @@ func TestProductRoutes(t *testing.T) {
 	expectResponse(t, request(t, router, "POST", "/api/v1/products", "STAFF", `{"product_code":"P-1"}`), 400, "ERR_INVALID_REQUEST")
 	expectResponse(t, request(t, router, "POST", "/api/v1/products", "STAFF", body+` {}`), 400, "ERR_INVALID_REQUEST")
 	expectResponse(t, request(t, router, "POST", "/api/v1/products", "STAFF", body), 201, `"success":true`, `"product_id":5`, `"unit_price":12.5`)
-	expectResponse(t, request(t, router, "GET", "/api/v1/products?search=box&page=2&limit=3", "CUSTOMER", ""), 200, `"data":[]`, `"page":2`, `"limit":3`, `"total_items":7`, `"total_pages":3`)
-	expectResponse(t, request(t, router, "GET", "/api/v1/products?page=no", "CUSTOMER", ""), 400, "ERR_INVALID_REQUEST")
-	expectResponse(t, request(t, router, "GET", "/api/v1/products/0", "CUSTOMER", ""), 400, "ERR_INVALID_REQUEST")
-	expectResponse(t, request(t, router, "GET", "/api/v1/products/99", "CUSTOMER", ""), 404, "ERR_RESOURCE_NOT_FOUND")
+	expectResponse(t, request(t, router, "GET", "/api/v1/products?search=box&page=2&limit=3", "STAFF", ""), 200, `"data":[]`, `"page":2`, `"limit":3`, `"total_items":7`, `"total_pages":3`)
+	expectResponse(t, request(t, router, "GET", "/api/v1/products?page=no", "STAFF", ""), 400, "ERR_INVALID_REQUEST")
+	expectResponse(t, request(t, router, "GET", "/api/v1/products/0", "STAFF", ""), 400, "ERR_INVALID_REQUEST")
+	expectResponse(t, request(t, router, "GET", "/api/v1/products/99", "STAFF", ""), 404, "ERR_RESOURCE_NOT_FOUND")
 	expectResponse(t, request(t, router, "PUT", "/api/v1/products/1", "CUSTOMER", ""), 403, "ERR_FORBIDDEN")
 }

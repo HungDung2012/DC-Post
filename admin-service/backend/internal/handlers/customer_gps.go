@@ -239,9 +239,9 @@ func (b *gpsBridge) assign(c *gin.Context) {
 func activeGPSShipper(ctx context.Context, id int32) (bool, error) {
 	var count int64
 	err := db().WithContext(ctx).Model(&models.Shipper{}).
-		Joins("JOIN users ON users.user_id = shippers.user_id").
-		Where("shippers.user_id = ? AND users.status = ?", id, "active").
-		Where("EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.role_id = ur.role_id WHERE ur.user_id = users.user_id AND r.role_name = ?)", "Shipper").Count(&count).Error
+		Joins("JOIN staff_accounts ON staff_accounts.user_id = shippers.user_id").
+		Where("shippers.user_id = ? AND staff_accounts.status = ?", id, "active").
+		Where("EXISTS (SELECT 1 FROM staff_account_roles ur JOIN staff_roles r ON r.role_id = ur.role_id WHERE ur.user_id = staff_accounts.user_id AND r.role_name = ?)", "Shipper").Count(&count).Error
 	return count > 0, err
 }
 func latestCustomerLocation(ctx context.Context, id int32) (*models.ShipperLocation, error) {
