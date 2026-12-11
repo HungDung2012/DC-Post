@@ -36,8 +36,13 @@ func isGmailAddress(value string) bool {
 }
 
 func hasOpenShipperAssignments(tx *gorm.DB, userID uint) (bool, error) {
-	refs, err := warehouseReferences(tx.Statement.Context, userID)
-	return refs.OpenAssignments > 0, err
+	var count int64
+	err := tx.Table("shipments AS sh").
+		Joins("JOIN orders o ON o.order_id = sh.order_id").
+		Joins("JOIN order_statuses os ON os.status_id = o.status_id").
+		Where("sh.shipper_id = ? AND os.status_code NOT IN ?", userID, []string{"DELIVERED", "FAILED", "CANCELLED"}).
+		Count(&count).Error
+	return count > 0, err
 }
 
 func assignRoles(tx *gorm.DB, user *models.User, names []string) error {
@@ -173,7 +178,7 @@ func ListUsers(c *gin.Context) {
 		limit = 10
 	}
 	q := strings.TrimSpace(c.Query("q"))
-	query := db().Model(&models.User{}).Preload("Roles").Where("EXISTS (SELECT 1 FROM staff_account_roles ur JOIN staff_roles r ON r.role_id = ur.role_id WHERE ur.user_id = staff_accounts.user_id AND r.role_name IN ?)", []string{"Admin", "Shipper"})
+	query := db().Model(&models.User{}).Preload("Roles").Where("EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.role_id = ur.role_id WHERE ur.user_id = users.user_id AND r.role_name IN ?)", []string{"Admin", "Shipper"})
 	if q != "" {
 		like := "%" + q + "%"
 		query = query.Where("full_name ILIKE ? OR email ILIKE ? OR phone ILIKE ?", like, like, like)
@@ -182,7 +187,7 @@ func ListUsers(c *gin.Context) {
 		query = query.Where("status = ?", status)
 	}
 	if role := c.Query("role"); role != "" {
-		query = query.Where("staff_accounts.user_id IN (SELECT ur.user_id FROM staff_account_roles ur JOIN staff_roles r ON r.role_id=ur.role_id WHERE r.role_name=?)", role)
+		query = query.Where("users.user_id IN (SELECT ur.user_id FROM user_roles ur JOIN roles r ON r.role_id=ur.role_id WHERE r.role_name=?)", role)
 	}
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -379,7 +384,7 @@ func ListShippers(c *gin.Context) {
 	query := db().Preload("User")
 	if q != "" {
 		like := "%" + q + "%"
-		query = query.Joins("JOIN staff_accounts ON staff_accounts.user_id = shippers.user_id").Where("staff_accounts.full_name ILIKE ? OR staff_accounts.email ILIKE ? OR staff_accounts.phone ILIKE ? OR shippers.area ILIKE ?", like, like, like, like)
+		query = query.Joins("JOIN users ON users.user_id = shippers.user_id").Where("users.full_name ILIKE ? OR users.email ILIKE ? OR users.phone ILIKE ? OR shippers.area ILIKE ?", like, like, like, like)
 	}
 	if err := query.Order("shipper_id DESC").Find(&rows).Error; err != nil {
 		bad(c, 500, "Không thể tải danh sách nhân viên vận chuyển")
@@ -452,10 +457,6 @@ func UpdateShipper(c *gin.Context) {
 		bad(c, 404, "Không tìm thấy nhân viên vận chuyển")
 		return
 	}
-	if s.UserID == c.GetUint("user_id") && in.Status == "inactive" {
-		bad(c, 400, "Không thể tự khóa tài khoản đang đăng nhập")
-		return
-	}
 	if in.Status == "inactive" {
 		hasOpen, err := hasOpenShipperAssignments(db(), s.UserID)
 		if err != nil {
@@ -508,10 +509,6 @@ func UpdateShipperStatus(c *gin.Context) {
 		bad(c, 404, "Không tìm thấy nhân viên vận chuyển")
 		return
 	}
-	if s.UserID == c.GetUint("user_id") && in.Status == "inactive" {
-		bad(c, 400, "Không thể tự khóa tài khoản đang đăng nhập")
-		return
-	}
 	if in.Status == "inactive" {
 		hasOpen, err := hasOpenShipperAssignments(db(), s.UserID)
 		if err != nil {
@@ -531,8 +528,9 @@ func UpdateShipperStatus(c *gin.Context) {
 }
 
 // DeleteShipper removes a shipper from the active roster without breaking historical records.
-// Admin accounts retain their active account and Admin role. Other accounts with
-// history are disabled and preserved; unreferenced accounts can be hard-deleted.
+// If the user has no references in operational tables, the account and profile are hard-deleted.
+// If historical references exist, the profile is soft-deleted, the account is disabled,
+// and the Shipper role is removed while the user row remains for audit/history relations.
 func DeleteShipper(c *gin.Context) {
 	id, ok := parseID(c)
 	if !ok {
@@ -550,28 +548,47 @@ func DeleteShipper(c *gin.Context) {
 		if err := tx.Preload("Roles").First(&user, shipper.UserID).Error; err != nil {
 			return err
 		}
-		isAdmin := hasRole(roleNames(user.Roles), "Admin")
-		if user.UserID == c.GetUint("user_id") && !isAdmin {
-			return errors.New("Không thể tự khóa hoặc thu hồi quyền Admin của chính mình")
-		}
 
-		refs, err := warehouseReferences(tx.Statement.Context, user.UserID)
+		hasOpen, err := hasOpenShipperAssignments(tx, user.UserID)
 		if err != nil {
 			return err
 		}
-
-		if refs.OpenAssignments > 0 {
+		if hasOpen {
 			return errors.New("Không thể xóa nhân viên khi còn vận đơn chưa hoàn tất. Vui lòng hoàn tất hoặc xử lý các đơn đang giao trước")
 		}
 
-		hasHistory := refs.HasHistory
+		// Check all user foreign-key references that must remain valid for audit/history.
+		references := []struct {
+			table  string
+			column string
+		}{
+			{table: "shipments", column: "shipper_id"},
+			{table: "shipment_tracking_events", column: "scanned_by"},
+			{table: "order_status_history", column: "changed_by"},
+			{table: "warehouse_staff", column: "user_id"},
+			{table: "inventory_transactions", column: "performed_by"},
+			{table: "orders", column: "customer_id"},
+			{table: "shops", column: "user_id"},
+		}
+
+		var hasHistory bool
+		for _, ref := range references {
+			var count int64
+			if err := tx.Table(ref.table).Where(ref.column+" = ?", user.UserID).Count(&count).Error; err != nil {
+				return err
+			}
+			if count > 0 {
+				hasHistory = true
+				break
+			}
+		}
 
 		var shipperRole models.Role
 		if err := tx.Where("role_name = ?", "Shipper").First(&shipperRole).Error; err != nil {
 			return err
 		}
 
-		if hasHistory || isAdmin {
+		if hasHistory {
 			// Preserve the user row for old shipments/tracking events, but remove
 			// personal shipper details before soft-deleting the profile.
 			if err := tx.Model(&shipper).Updates(map[string]interface{}{
@@ -588,7 +605,7 @@ func DeleteShipper(c *gin.Context) {
 			if err := tx.Model(&user).Association("Roles").Delete(&shipperRole); err != nil {
 				return err
 			}
-			if isAdmin {
+			if hasRole(roleNames(user.Roles), "Admin") {
 				message = "Đã xóa hồ sơ Shipper khỏi danh sách. Tài khoản Quản trị viên vẫn được giữ nguyên"
 			} else {
 				archivedEmail := "archived-shipper-" + strconv.FormatUint(uint64(user.UserID), 10) + "@deleted.invalid"

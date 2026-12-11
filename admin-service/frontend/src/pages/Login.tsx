@@ -65,12 +65,7 @@ export default function Login() {
             <Form.Item label="Địa chỉ email" name="email" rules={[{ required: true, message: 'Vui lòng nhập email' }, { type: 'email', message: 'Email không hợp lệ' }]}>
               <Input prefix={<MailOutlined />} placeholder="ten@gmail.com" autoComplete="username" />
             </Form.Item>
-
-            <Form.Item
-              label="Mật khẩu"
-              name="password"
-              rules={[{ required: true, message: 'Vui lòng nhập mật khẩu' }]}
-            >
+            <Form.Item label="Mật khẩu" name="password" rules={[{ required: true, message: 'Vui lòng nhập mật khẩu' }]}>
               <Input.Password prefix={<LockOutlined />} placeholder="Nhập mật khẩu" autoComplete="current-password" />
             </Form.Item>
             <Button type="primary" htmlType="submit" loading={busy} block className="login-submit">Đăng nhập hệ thống <ArrowRightOutlined /></Button>

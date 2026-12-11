@@ -15,16 +15,5 @@ backend/tmp/
 *.log
 .vscode/
 .idea/
-
-# Go build artifacts
-*.exe
-*.test
-*.out
-
-# Local sandbox Go build cache
-backend/.cache/
 .DS_Store
 Thumbs.db
-
-# Generated TypeScript build cache
-*.tsbuildinfo

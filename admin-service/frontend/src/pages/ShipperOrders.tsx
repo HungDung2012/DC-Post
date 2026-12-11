@@ -6,19 +6,23 @@ import api from '../api/client'
 import { money, statusColor, statusLabel } from './orderShared'
 
 type OrderRow = {
-  shipment_id: number
-  tracking_code: string
+  order_id: number
+  order_code: string
   sender_name: string
   sender_phone: string
   sender_address: string
   receiver_name: string
   receiver_phone: string
   receiver_address: string
-  goods_name: string
-  total_weight: number
+  goods: string
+  weight: number
   note: string
   status?: { status_code: string; status_name: string }
-  shipping_fee: number
+  shipment?: {
+    tracking_code: string
+    cod_amount: number
+    current_warehouse?: { warehouse_name: string }
+  }
 }
 
 type Summary = Record<string, number>
@@ -42,7 +46,6 @@ export default function ShipperOrders() {
   const [target, setTarget] = useState<OrderRow | null>(null)
   const [nextStatus, setNextStatus] = useState('')
   const [note, setNote] = useState('')
-  const [requestKey, setRequestKey] = useState('')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const assignedTotal = Object.keys(summary).reduce((totalCount, code) => totalCount + (summary[code] || 0), 0)
@@ -70,7 +73,6 @@ export default function ShipperOrders() {
     setTarget(record)
     setNextStatus(value)
     setNote('')
-    setRequestKey(crypto.randomUUID())
   }
 
   const submitAction = async () => {
@@ -81,7 +83,7 @@ export default function ShipperOrders() {
     }
     setSaving(true)
     try {
-      await api.patch(`/shipper/orders/${target.shipment_id}/status`, { status: nextStatus, note: note.trim(), request_key: requestKey })
+      await api.patch(`/shipper/orders/${target.order_id}/status`, { status: nextStatus, note: note.trim() })
       message.success('Đã cập nhật trạng thái vận đơn')
       setTarget(null)
       await load()
@@ -97,7 +99,7 @@ export default function ShipperOrders() {
     if (code === 'PENDING_PICKUP') {
       return <Button type="primary" size="small" onClick={() => openAction(record, 'PICKED_UP')}>Xác nhận lấy hàng</Button>
     }
-    if (code === 'PICKED_UP') {
+    if (code === 'PICKED_UP' || code === 'WAITING_DELIVERY') {
       return <Button type="primary" size="small" icon={<TruckOutlined />} onClick={() => openAction(record, 'DELIVERING')}>Bắt đầu giao</Button>
     }
     if (code === 'DELIVERING') {
@@ -112,7 +114,8 @@ export default function ShipperOrders() {
   const columns: ColumnsType<OrderRow> = [
     {
       title: 'Mã vận đơn', width: 175, render: (_, record) => <>
-        <strong className="code-text">{record.tracking_code}</strong>
+        <strong className="code-text">{record.order_code}</strong>
+        <div className="muted">{record.shipment?.tracking_code || '—'}</div>
       </>
     },
     {
@@ -131,8 +134,8 @@ export default function ShipperOrders() {
     },
     {
       title: 'Hàng hóa', width: 150, render: (_, record) => <>
-        <span>{record.goods_name || '—'}</span>
-        <div className="muted">Khối lượng: {record.total_weight || 0} kg</div>
+        <span>{record.goods || '—'}</span>
+        <div className="muted">Khối lượng: {record.weight || 0} kg</div>
       </>
     },
     {
@@ -142,7 +145,7 @@ export default function ShipperOrders() {
       }
     },
     {
-      title: 'Phí vận chuyển', width: 125, render: (_, record) => money(record.shipping_fee || 0)
+      title: 'Thu hộ COD', width: 125, render: (_, record) => money(record.shipment?.cod_amount || 0)
     },
     { title: 'Thao tác', width: 205, fixed: 'right', render: (_, record) => renderActions(record) }
   ]
@@ -185,7 +188,7 @@ export default function ShipperOrders() {
       </div>
       {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 16 }} />}
       <Table
-        rowKey="shipment_id"
+        rowKey="order_id"
         columns={columns}
         dataSource={rows}
         loading={loading}
@@ -213,7 +216,7 @@ export default function ShipperOrders() {
     >
       {target && <>
         <Typography.Paragraph>
-          Vận đơn <strong>{target.tracking_code}</strong> - người nhận: <strong>{target.receiver_name}</strong>.
+          Vận đơn <strong>{target.order_code}</strong> - người nhận: <strong>{target.receiver_name}</strong>.
         </Typography.Paragraph>
         {nextStatus === 'FAILED' ? <>
           <Typography.Text type="danger">Vui lòng ghi rõ lý do giao hàng thất bại.</Typography.Text>
