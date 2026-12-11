@@ -133,6 +133,11 @@ func Seed() error {
 			}
 		}
 
+		// Create one demo Shipper so order assignment can be tested immediately.
+		if err := seedMockShipper(tx); err != nil {
+			return err
+		}
+
 		adminEmail := strings.ToLower(strings.TrimSpace(env("ADMIN_EMAIL", "yourname@gmail.com")))
 		if !strings.HasSuffix(adminEmail, "@gmail.com") {
 			return errors.New("ADMIN_EMAIL phải sử dụng địa chỉ @gmail.com")
@@ -193,4 +198,74 @@ func containsRole(roles []models.Role, name string) bool {
 		}
 	}
 	return false
+}
+
+func seedMockShipper(tx *gorm.DB) error {
+	if strings.EqualFold(env("MOCK_SHIPPER_ENABLED", "true"), "false") {
+		return nil
+	}
+
+	email := strings.ToLower(strings.TrimSpace(env("MOCK_SHIPPER_EMAIL", "shipper.demo@gmail.com")))
+	adminEmail := strings.ToLower(strings.TrimSpace(env("ADMIN_EMAIL", "yourname@gmail.com")))
+	if email == adminEmail {
+		return errors.New("MOCK_SHIPPER_EMAIL không được trùng với ADMIN_EMAIL")
+	}
+	name := env("MOCK_SHIPPER_NAME", "Shipper Demo")
+	password := os.Getenv("MOCK_SHIPPER_PASSWORD")
+	if password == "" {
+		password = "Shipper@123"
+	}
+	if len(password) < 8 || len(password) > 72 {
+		return errors.New("MOCK_SHIPPER_PASSWORD phải dài từ 8 đến 72 byte")
+	}
+
+	var shipperRole models.Role
+	if err := tx.Where("role_name = ?", "Shipper").First(&shipperRole).Error; err != nil {
+		return fmt.Errorf("không tìm thấy vai trò Shipper: %w", err)
+	}
+
+	var user models.User
+	err := tx.Preload("Roles").Where("email = ?", email).First(&user).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		hash, hashErr := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+		if hashErr != nil {
+			return fmt.Errorf("không thể mã hóa mật khẩu Shipper mẫu: %w", hashErr)
+		}
+		user = models.User{FullName: name, Email: email, Password: string(hash), Status: "active", Roles: []models.Role{shipperRole}}
+		if err := tx.Create(&user).Error; err != nil {
+			return fmt.Errorf("không thể tạo tài khoản Shipper mẫu: %w", err)
+		}
+	} else if err != nil {
+		return fmt.Errorf("không thể kiểm tra tài khoản Shipper mẫu: %w", err)
+	} else {
+		if containsRole(user.Roles, "Admin") {
+			return errors.New("MOCK_SHIPPER_EMAIL đang trùng với tài khoản Admin; hãy chọn email khác")
+		}
+		if !containsRole(user.Roles, "Shipper") {
+			if err := tx.Model(&user).Association("Roles").Append(&shipperRole); err != nil {
+				return fmt.Errorf("không thể cấp vai trò Shipper cho tài khoản mẫu: %w", err)
+			}
+		}
+	}
+
+	var profile models.Shipper
+	err = tx.Unscoped().Where("user_id = ?", user.UserID).First(&profile).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		profile = models.Shipper{
+			UserID:       user.UserID,
+			Area:         env("MOCK_SHIPPER_AREA", "Toàn khu vực"),
+			VehiclePlate: env("MOCK_SHIPPER_VEHICLE_PLATE", "MOCK-001"),
+			Notes:        "Tài khoản Shipper mẫu phục vụ kiểm thử tích hợp.",
+		}
+		if err := tx.Create(&profile).Error; err != nil {
+			return fmt.Errorf("không thể tạo hồ sơ Shipper mẫu: %w", err)
+		}
+	} else if err != nil {
+		return fmt.Errorf("không thể kiểm tra hồ sơ Shipper mẫu: %w", err)
+	} else if profile.DeletedAt.Valid {
+		if err := tx.Unscoped().Model(&profile).Update("deleted_at", nil).Error; err != nil {
+			return fmt.Errorf("không thể khôi phục hồ sơ Shipper mẫu: %w", err)
+		}
+	}
+	return nil
 }

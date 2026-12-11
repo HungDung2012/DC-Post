@@ -46,6 +46,18 @@ func main() {
 	})
 
 	api := router.Group("/api/v1")
+
+	// Public customer lookup. Only shipment progress is returned.
+	api.GET("/tracking/:code", handlers.PublicTrackOrder)
+
+	// Server-to-server integration used by the Customer/Client order service.
+	integrations := api.Group("/integrations")
+	integrations.Use(middleware.IntegrationKeyRequired())
+	{
+		integrations.POST("/orders", handlers.CreateOrderAndAssignShipper)
+		integrations.POST("/orders/:id/assign", handlers.AssignExistingOrder)
+	}
+
 	auth := api.Group("/auth")
 	{
 		auth.POST("/login", handlers.Login)

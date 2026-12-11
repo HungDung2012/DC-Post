@@ -26,10 +26,16 @@ $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
 try { $rng.GetBytes($bytes) } finally { $rng.Dispose() }
 $secret = [BitConverter]::ToString($bytes).Replace('-', '').ToLowerInvariant()
 
+$integrationBytes = New-Object byte[] 32
+$integrationRng = [Security.Cryptography.RandomNumberGenerator]::Create()
+try { $integrationRng.GetBytes($integrationBytes) } finally { $integrationRng.Dispose() }
+$integrationKey = [BitConverter]::ToString($integrationBytes).Replace('-', '').ToLowerInvariant()
+
 $lines = Get-Content 'backend/.env.example' | ForEach-Object {
     if ($_ -eq 'DB_PASSWORD=') { "DB_PASSWORD='$dbpass'" }
     elseif ($_ -eq 'ADMIN_PASSWORD=') { "ADMIN_PASSWORD='$adminpass'" }
     elseif ($_ -eq 'JWT_SECRET=') { "JWT_SECRET=$secret" }
+    elseif ($_ -like 'INTEGRATION_API_KEY=*') { "INTEGRATION_API_KEY=$integrationKey" }
     elseif ($_ -eq 'ADMIN_EMAIL=yourname@gmail.com') { "ADMIN_EMAIL=$adminEmail" }
     elseif ($_ -like 'ADMIN_NAME=*') { "ADMIN_NAME=$adminName" }
     else { $_ }
@@ -38,3 +44,4 @@ $lines = Get-Content 'backend/.env.example' | ForEach-Object {
 Write-Host 'Created backend/.env. Create database shipment_admin in pgAdmin before starting backend.' -ForegroundColor Green
 Write-Host "Admin email: $adminEmail"
 Write-Host 'Admin password: the one you just chose.'
+Write-Host 'A random integration key was saved in backend/.env. Copy it to the Customer Service backend environment; do not put it in frontend code.'

@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"crypto/subtle"
 	"net/http"
 	"os"
 	"shipment-admin/backend/internal/database"
@@ -110,11 +111,29 @@ func CORS(origins []string) gin.HandlerFunc {
 			c.Writer.Header().Set("Access-Control-Allow-Origin", origin)
 			c.Writer.Header().Set("Vary", "Origin")
 			c.Writer.Header().Set("Access-Control-Allow-Credentials", "true")
-			c.Writer.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+			c.Writer.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Integration-Key")
 			c.Writer.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		}
 		if c.Request.Method == http.MethodOptions {
 			c.AbortWithStatus(http.StatusNoContent)
+			return
+		}
+		c.Next()
+	}
+}
+
+// IntegrationKeyRequired protects server-to-server endpoints used by other ShipFlow services.
+// The integration key must never be exposed in browser-side code.
+func IntegrationKeyRequired() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		expected := strings.TrimSpace(os.Getenv("INTEGRATION_API_KEY"))
+		if len(expected) < 32 {
+			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"message": "Dịch vụ tích hợp chưa được cấu hình INTEGRATION_API_KEY"})
+			return
+		}
+		provided := c.GetHeader("X-Integration-Key")
+		if len(provided) != len(expected) || subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) != 1 {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"message": "Khóa tích hợp không hợp lệ"})
 			return
 		}
 		c.Next()
