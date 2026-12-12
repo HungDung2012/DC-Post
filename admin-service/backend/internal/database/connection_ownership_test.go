@@ -137,3 +137,32 @@ func TestConnectValidatesAdminEmailBeforeOpeningPostgres(t *testing.T) {
 		})
 	}
 }
+
+func TestConfiguredAdminDefaultsAllowAdminGmailAnd12345678(t *testing.T) {
+	t.Setenv("ADMIN_EMAIL", "")
+	email, err := configuredAdminEmail()
+	if err != nil || email != "admin@gmail.com" {
+		t.Fatalf("default ADMIN_EMAIL must be admin@gmail.com, got %q err=%v", email, err)
+	}
+
+	t.Setenv("ADMIN_PASSWORD", "")
+	password, err := configuredAdminPassword()
+	if err != nil || password != "12345678" {
+		t.Fatalf("default ADMIN_PASSWORD must be 12345678, got %q err=%v", password, err)
+	}
+
+	t.Setenv("ADMIN_PASSWORD", "1234567")
+	if _, err := configuredAdminPassword(); err == nil {
+		t.Fatalf("expected 7-byte ADMIN_PASSWORD to fail")
+	}
+
+	t.Setenv("ADMIN_PASSWORD", "12345678")
+	if got, err := configuredAdminPassword(); err != nil || got != "12345678" {
+		t.Fatalf("expected 8-byte ADMIN_PASSWORD to pass, got %q err=%v", got, err)
+	}
+
+	t.Setenv("ADMIN_PASSWORD", strings.Repeat("a", 73))
+	if _, err := configuredAdminPassword(); err == nil {
+		t.Fatalf("expected 73-byte ADMIN_PASSWORD to fail")
+	}
+}

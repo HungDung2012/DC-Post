@@ -239,3 +239,97 @@ func TestParcelAssignmentAndPrivateTracking(t *testing.T) {
 		t.Fatalf("missing: %v", err)
 	}
 }
+
+func TestSubmitCustomerParcelAutoAssignsShipper(t *testing.T) {
+	canonical := `{"customerId":123,"shipment":{"trackingCode":"CP-AUTO","pickupMethod":"HOME_PICKUP","sender":{"address":"Phường Láng Hạ, Hà Nội"},"recipient":{"address":"Huế"}}}`
+
+	t.Run("offers best shipper automatically on creation and skips replay", func(t *testing.T) {
+		_, _, _, _, tx := setupUC01()
+		store := &offerStore{}
+		uc := NewShipmentUsecase(store, nil, tx)
+		candidateCalls := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/internal/shippers/candidates":
+				candidateCalls++
+				fmt.Fprint(w, `{"data":[{"user_id":7,"area":"Phường Láng Hạ"},{"user_id":8,"area":"Hà Nội"}]}`)
+			case "/api/v1/internal/shipments/by-tracking/CP-AUTO":
+				fmt.Fprint(w, canonical)
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer server.Close()
+		uc.SetOwners(owner.NewCustomer(server.URL, "customer-key", nil), owner.NewStaff(server.URL, "staff-key", nil))
+
+		req := parcelRequest()
+		req.TrackingCode = "CP-AUTO"
+		resp, err := uc.SubmitCustomerParcel(t.Context(), "submit-auto-1", req)
+		if err != nil || resp.Status != domain.OutcomeConfirmed {
+			t.Fatalf("submit failed: resp=%+v err=%v", resp, err)
+		}
+		if store.shipment.AssignmentStatus != domain.AssignmentPending || store.shipment.OfferedShipperID == nil || *store.shipment.OfferedShipperID != 7 || store.shipment.ShipperID != nil {
+			t.Fatalf("expected automatic PENDING_ACCEPTANCE offer to shipper 7, got %+v", store.shipment)
+		}
+		if len(store.offers) != 1 || store.offers[0].ShipperID != 7 || store.offers[0].Status != domain.OfferPending {
+			t.Fatalf("expected 1 pending offer, got %+v", store.offers)
+		}
+
+		replay, err := uc.SubmitCustomerParcel(t.Context(), "submit-auto-1", req)
+		if err != nil || replay != resp {
+			t.Fatalf("replay failed: resp=%+v err=%v", replay, err)
+		}
+		if candidateCalls != 1 || len(store.offers) != 1 {
+			t.Fatalf("replay must not re-run auto-assign: calls=%d offers=%+v", candidateCalls, store.offers)
+		}
+	})
+
+	t.Run("marks MANUAL_REQUIRED when no shipper candidate exists without failing submission", func(t *testing.T) {
+		_, _, _, _, tx := setupUC01()
+		store := &offerStore{}
+		uc := NewShipmentUsecase(store, nil, tx)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/internal/shippers/candidates":
+				fmt.Fprint(w, `{"data":[]}`)
+			case "/api/v1/internal/shipments/by-tracking/CP-AUTO":
+				fmt.Fprint(w, canonical)
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer server.Close()
+		uc.SetOwners(owner.NewCustomer(server.URL, "customer-key", nil), owner.NewStaff(server.URL, "staff-key", nil))
+
+		req := parcelRequest()
+		req.TrackingCode = "CP-AUTO"
+		resp, err := uc.SubmitCustomerParcel(t.Context(), "submit-empty-1", req)
+		if err != nil || resp.Status != domain.OutcomeConfirmed {
+			t.Fatalf("submit must succeed with 0 shippers: resp=%+v err=%v", resp, err)
+		}
+		if store.shipment.AssignmentStatus != domain.AssignmentManual || store.shipment.OfferedShipperID != nil {
+			t.Fatalf("expected MANUAL_REQUIRED, got %+v", store.shipment)
+		}
+	})
+
+	t.Run("keeps submission confirmed as UNASSIGNED when staff service is unavailable", func(t *testing.T) {
+		_, _, _, _, tx := setupUC01()
+		store := &offerStore{}
+		uc := NewShipmentUsecase(store, nil, tx)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		}))
+		defer server.Close()
+		uc.SetOwners(owner.NewCustomer(server.URL, "customer-key", nil), owner.NewStaff(server.URL, "staff-key", nil))
+
+		req := parcelRequest()
+		req.TrackingCode = "CP-AUTO"
+		resp, err := uc.SubmitCustomerParcel(t.Context(), "submit-down-1", req)
+		if err != nil || resp.Status != domain.OutcomeConfirmed {
+			t.Fatalf("submit must succeed even if staff service fails: resp=%+v err=%v", resp, err)
+		}
+		if store.shipment.AssignmentStatus != domain.AssignmentUnassigned || store.shipment.OfferedShipperID != nil || len(store.offers) != 0 {
+			t.Fatalf("expected UNASSIGNED fallback, got shipment=%+v offers=%+v", store.shipment, store.offers)
+		}
+	})
+}

@@ -47,6 +47,7 @@ func (uc *ShipmentUsecase) SubmitCustomerParcel(ctx context.Context, key string,
 		OperationType: domain.OperationSubmit, TrackingCode: req.TrackingCode, IdempotencyKey: key,
 		PayloadHash: hash, Outcome: domain.OutcomeConfirmed,
 	}
+	created := false
 	err = uc.tx.WithTransaction(ctx, func(ctx context.Context) error {
 		existing, err := uc.shipments.GetSubmissionByKeyForUpdate(ctx, key)
 		if err == nil {
@@ -73,7 +74,12 @@ func (uc *ShipmentUsecase) SubmitCustomerParcel(ctx context.Context, key string,
 		if err != nil {
 			return err
 		}
-		shipment := domain.Shipment{TrackingCode: req.TrackingCode, SourceType: domain.ShipmentSourceCustomerParcel, StatusID: status.ID}
+		shipment := domain.Shipment{
+			TrackingCode:     req.TrackingCode,
+			SourceType:       domain.ShipmentSourceCustomerParcel,
+			StatusID:         status.ID,
+			AssignmentStatus: domain.AssignmentUnassigned,
+		}
 		if req.PickupMethod == "DROP_OFF" {
 			shipment.CurrentWarehouseID = req.DropOffWarehouseID
 		}
@@ -84,10 +90,17 @@ func (uc *ShipmentUsecase) SubmitCustomerParcel(ctx context.Context, key string,
 		if err := uc.shipments.CreateTrackingEvent(ctx, &event); err != nil {
 			return err
 		}
-		return uc.shipments.CreateIdempotencyRecord(ctx, &record)
+		if err := uc.shipments.CreateIdempotencyRecord(ctx, &record); err != nil {
+			return err
+		}
+		created = true
+		return nil
 	})
 	if err != nil {
 		return dto.CustomerParcelOperationResp{}, err
+	}
+	if created {
+		uc.autoAssignOnSubmission(ctx, req.TrackingCode)
 	}
 	return parcelOperationResponse(record), nil
 }

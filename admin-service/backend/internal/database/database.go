@@ -112,11 +112,22 @@ func Seed() error {
 }
 
 func configuredAdminEmail() (string, error) {
-	email := strings.ToLower(env("ADMIN_EMAIL", "yourname@gmail.com"))
+	email := strings.ToLower(env("ADMIN_EMAIL", "admin@gmail.com"))
 	if !strings.HasSuffix(email, "@gmail.com") {
 		return "", errors.New("ADMIN_EMAIL phải sử dụng địa chỉ @gmail.com")
 	}
 	return email, nil
+}
+
+func configuredAdminPassword() (string, error) {
+	password := os.Getenv("ADMIN_PASSWORD")
+	if password == "" {
+		password = "12345678"
+	}
+	if len(password) < 8 || len(password) > 72 {
+		return "", errors.New("ADMIN_PASSWORD phải dài từ 8 đến 72 byte khi khởi tạo Admin")
+	}
+	return password, nil
 }
 
 func seedOwnedSchema() error {
@@ -155,9 +166,9 @@ func seedOwnedSchema() error {
 			return fmt.Errorf("không thể kiểm tra tài khoản Admin: %w", err)
 		}
 
-		password := os.Getenv("ADMIN_PASSWORD")
-		if len(password) < 10 || len(password) > 72 {
-			return errors.New("ADMIN_PASSWORD phải dài từ 10 đến 72 byte khi khởi tạo Admin")
+		password, err := configuredAdminPassword()
+		if err != nil {
+			return err
 		}
 		hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
 		if err != nil {

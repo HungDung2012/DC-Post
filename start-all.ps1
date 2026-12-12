@@ -31,7 +31,7 @@ function Get-RuntimeSecrets {
     $defaults = [ordered]@{
         ADMIN_EMAIL = 'admin@gmail.com'
         ADMIN_NAME = 'Admin DC-Post'
-        ADMIN_PASSWORD = 'AdminDcPost123!'
+        ADMIN_PASSWORD = '12345678'
     }
     $values = [ordered]@{}
     if (Test-Path -LiteralPath $secretsFile) {
@@ -274,8 +274,8 @@ try {
         ADMIN_GPS_API_KEY = $secrets.CUSTOMER_GPS_API_KEY
         WEB_BASE_URL = 'http://localhost:5173'
         SHIPMENT_SYNC_ENABLED = 'true'
-        SHIPMENT_SYNC_INTERVAL_MS = '5000'
-        SHIPMENT_SYNC_INITIAL_DELAY_MS = '3000'
+        SHIPMENT_SYNC_INTERVAL_MS = '2000'
+        SHIPMENT_SYNC_INITIAL_DELAY_MS = '2000'
     } $customerHealth ('-Xms32m -Xmx256m -XX:+UseSerialGC -jar "{0}"' -f $customerJar)
 
     $npmDev = '/d /s /c ""{0}" run dev -- --port {1} --strictPort --host 127.0.0.1"'

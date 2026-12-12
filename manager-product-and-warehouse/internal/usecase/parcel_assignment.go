@@ -45,6 +45,30 @@ func (uc *ShipmentUsecase) AutoAssignCustomerParcel(ctx context.Context, actor A
 	return result, err
 }
 
+func (uc *ShipmentUsecase) autoAssignOnSubmission(ctx context.Context, code string) {
+	if uc.staff == nil || uc.customer == nil {
+		return
+	}
+	store, ok := uc.shipments.(domain.ShipmentAssignmentRepository)
+	if !ok {
+		return
+	}
+	_ = uc.tx.WithTransaction(ctx, func(ctx context.Context) error {
+		s, err := uc.shipments.GetByTrackingCodeForUpdate(ctx, code)
+		if err != nil {
+			return err
+		}
+		current, err := uc.assignableStatus(ctx, s)
+		if err != nil {
+			return err
+		}
+		if (s.AssignmentStatus != "" && s.AssignmentStatus != domain.AssignmentUnassigned) || s.ShipperID != nil {
+			return nil
+		}
+		return uc.offerNextShipper(ctx, store, s, current)
+	})
+}
+
 func (uc *ShipmentUsecase) offerNextShipper(ctx context.Context, store domain.ShipmentAssignmentRepository, s *domain.Shipment, status string) error {
 	if uc.staff == nil || uc.customer == nil {
 		return owner.ErrUnavailable
