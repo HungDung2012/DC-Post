@@ -189,8 +189,8 @@ func (uc *ShipmentUsecase) CancelCustomerParcel(ctx context.Context, code, key s
 			if err != nil {
 				return err
 			}
-			if current.Code != domain.ShipmentStatusCreated {
-				record.Reason = "SHIPMENT_NOT_CREATED"
+			if current.Code != domain.ShipmentStatusCreated && current.Code != domain.ShipmentStatusInTransit && current.Code != domain.ShipmentStatusDeliveryFailed {
+				record.Reason = "SHIPMENT_NOT_CANCELLABLE"
 				break
 			}
 			cancelled, err := uc.shipments.GetStatusByCode(ctx, domain.ShipmentStatusCancelled)
@@ -198,6 +198,11 @@ func (uc *ShipmentUsecase) CancelCustomerParcel(ctx context.Context, code, key s
 				return err
 			}
 			shipment.StatusID = cancelled.ID
+			shipment.PendingReceiveWarehouseID = nil
+			shipment.NextWarehouseID = nil
+			if err := uc.closePendingAssignment(ctx, shipment); err != nil {
+				return err
+			}
 			if err := uc.shipments.Update(ctx, shipment); err != nil {
 				return err
 			}
@@ -280,37 +285,13 @@ func (uc *ShipmentUsecase) internalTracking(ctx context.Context, shipment *domai
 func (uc *ShipmentUsecase) AssignCustomerParcelShipper(ctx context.Context, code string, req dto.AssignCustomerParcelShipperReq) (dto.InternalShipmentTrackingResponse, error) {
 	var result dto.InternalShipmentTrackingResponse
 	code = strings.TrimSpace(code)
-	if code == "" || !validID(req.ShipperUserID) {
-		return result, apperror.ErrInvalidRequest
-	}
-	if err := uc.requireShipper(ctx, req.ShipperUserID); err != nil {
+	if err := uc.validateManualAssignment(ctx, code, req.ShipperUserID); err != nil {
 		return result, err
 	}
 	err := uc.tx.WithTransaction(ctx, func(ctx context.Context) error {
-		shipment, err := uc.shipments.GetByTrackingCodeForUpdate(ctx, code)
+		shipment, err := uc.assignManually(ctx, code, req.ShipperUserID)
 		if err != nil {
 			return err
-		}
-		if shipment.SourceType != domain.ShipmentSourceCustomerParcel {
-			return apperror.ErrInvalidStatusTransition
-		}
-		status, err := uc.shipments.GetStatusByID(ctx, shipment.StatusID)
-		if err != nil {
-			return err
-		}
-		switch status.Code {
-		case "DELIVERED", "RETURNED", "CANCELLED":
-			return apperror.ErrInvalidStatusTransition
-		}
-		if shipment.ShipperID == nil || *shipment.ShipperID != req.ShipperUserID {
-			shipment.ShipperID = &req.ShipperUserID
-			if err := uc.shipments.Update(ctx, shipment); err != nil {
-				return err
-			}
-			event := domain.ShipmentTrackingEvent{ShipmentID: shipment.ID, StatusID: shipment.StatusID, WarehouseID: shipment.CurrentWarehouseID, AssignedShipperID: shipment.ShipperID, Note: "Assigned shipper"}
-			if err := uc.shipments.CreateTrackingEvent(ctx, &event); err != nil {
-				return err
-			}
 		}
 		result, err = uc.internalTracking(ctx, shipment)
 		return err

@@ -25,6 +25,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AsyncState } from "@/components/shared/AsyncState";
+import { LocationPickerMap } from "@/components/shared/LocationPickerMap";
+import { parseCoordinates } from "@/components/shared/location-picker";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { startVnpay } from "@/features/payments/api";
 import { getDropOffWarehouses } from "@/features/tracking/api";
@@ -32,9 +34,9 @@ import { http } from "@/lib/http";
 import { errorMessage, money, safeId } from "@/lib/format";
 import { createShipment, quoteShipment } from "../api";
 import { declaredTotal, emptyShipment, shipmentSchema } from "../schemas";
-import { createShipmentBody } from "../workflow";
+import { createShipmentBody, recipientCollectTotal, shipmentContentKey, shippingPayerLabel } from "../workflow";
 import { CreatedShipmentReceipt } from "../ShipmentReceipt";
-import type { ShipmentForm } from "../schemas";
+import type { ShipmentForm, ValidShipmentForm } from "../schemas";
 import type { CreateShipmentRequest, ShipmentCreated } from "../types";
 import styles from "./create-shipment.module.css";
 const steps = ["Người gửi", "Người nhận", "Hàng hóa", "Xác nhận"];
@@ -42,7 +44,7 @@ const stepFields: FieldPath<ShipmentForm>[][] = [
   ["sender", "pickupMethod", "dropOffWarehouseId"],
   ["recipient"],
   ["items", "parcel", "note"],
-  ["paymentMethod"],
+  ["shippingPayer", "paymentMethod", "hasCod", "codAmount"],
 ];
 const validFee = (amount: unknown): amount is number | string =>
   (typeof amount === "number" || typeof amount === "string") &&
@@ -51,7 +53,7 @@ export function CreateShipmentPage() {
   const { account } = useAuth();
   const client = useQueryClient();
   const [step, setStep] = useState(0);
-  const [confirmed, setConfirmed] = useState(false);
+  const [confirmedFee, setConfirmedFee] = useState<string | null>(null);
   const [created, setCreated] = useState<ShipmentCreated | null>(null);
   const [paymentError, setPaymentError] = useState("");
   const [paying, setPaying] = useState(false);
@@ -67,7 +69,7 @@ export function CreateShipmentPage() {
   );
   const clickLock = useRef(false);
   const prefilled = useRef(false);
-  const form = useForm<ShipmentForm>({
+  const form = useForm<ShipmentForm, unknown, ValidShipmentForm>({
     resolver: zodResolver(shipmentSchema),
     defaultValues: emptyShipment,
     mode: "onTouched",
@@ -83,7 +85,9 @@ export function CreateShipmentPage() {
   } = form;
   const { fields, append, remove } = useFieldArray({ control, name: "items" });
   const values = watch();
-  const serialized = JSON.stringify(values);
+  const shippingPayer = values.shippingPayer ?? "SENDER";
+  const contentKey = shipmentContentKey(values);
+  const pickupLabel = values.pickupMethod === "DROP_OFF" ? "Gửi tại bưu cục" : "Lấy hàng tận nơi";
   const parcel = values.parcel;
   const quoteInput = JSON.stringify({
     originAddress: values.sender.address,
@@ -91,6 +95,9 @@ export function CreateShipmentPage() {
     parcel,
   });
   const parsed = shipmentSchema.safeParse(values);
+  const quoteInputsValid = shipmentSchema.safeParse({
+    ...values, paymentMethod: "CASH", hasCod: false,
+  }).success;
   const dropOffs = useQuery({
     queryKey: ["drop-off-warehouses"],
     queryFn: ({ signal }) => getDropOffWarehouses(signal),
@@ -98,6 +105,9 @@ export function CreateShipmentPage() {
     staleTime: 60000,
     retry: false,
   });
+  const selectedDropOff = values.pickupMethod === "DROP_OFF"
+    ? dropOffs.data?.items.find(item => item.warehouseId === values.dropOffWarehouseId)
+    : undefined;
   useEffect(() => {
     const selected = values.dropOffWarehouseId;
     if (selected != null && (values.pickupMethod !== "DROP_OFF" ||
@@ -137,8 +147,8 @@ export function CreateShipmentPage() {
     });
   }, [profile.data, getValues, setValue, form]);
   useEffect(() => {
-    setConfirmed(false);
-  }, [serialized]);
+    setConfirmedFee(null);
+  }, [contentKey]);
   useEffect(() => {
     try {
       setReloadNotice(
@@ -153,7 +163,7 @@ export function CreateShipmentPage() {
     enabled:
       Boolean(account) &&
       step === 3 &&
-      parsed.success &&
+      quoteInputsValid &&
       !intent.current &&
       !created,
     retry: false,
@@ -162,11 +172,16 @@ export function CreateShipmentPage() {
   });
   const fee =
     feeChange?.input === quoteInput ? feeChange.amount : quote.data?.amount;
+  const confirmed = fee !== undefined && confirmedFee === String(fee);
   const feeReady =
     validFee(fee) &&
     !quote.isFetching &&
     !quote.error &&
     quote.data?.currency === "VND";
+  const codAmount = values.hasCod ? (parsed.success ? parsed.data.codAmount : null) : "0";
+  const recipientCollect = codAmount !== null && (shippingPayer === "SENDER" || feeReady)
+    ? recipientCollectTotal(fee ?? 0, shippingPayer, codAmount)
+    : null;
   async function beginPayment(id: number) {
     if (paying || !account || !safeId(id) || !safeId(account.id)) return;
     setPaying(true);
@@ -199,7 +214,7 @@ export function CreateShipmentPage() {
           ["dashboard", account?.id],
         ].map((queryKey) => client.invalidateQueries({ queryKey })),
       );
-      if (data.paymentMethod === "VNPAY") await beginPayment(data.shipmentId);
+      if (data.shippingPayer !== "RECIPIENT" && data.paymentMethod === "VNPAY") await beginPayment(data.shipmentId);
     },
     onError: (error) => {
       if (
@@ -218,7 +233,6 @@ export function CreateShipmentPage() {
             amount: error.response.data.currentFee,
             previous: intent.current!.body.confirmedFee,
           });
-          setConfirmed(false);
         }
         intent.current = null;
         setUncertain(false);
@@ -256,7 +270,7 @@ export function CreateShipmentPage() {
     clickLock.current = false;
     setCreated(null);
     setStep(0);
-    setConfirmed(false);
+    setConfirmedFee(null);
     setFeeChange(null);
     setPaymentError("");
     setUncertain(false);
@@ -316,6 +330,32 @@ export function CreateShipmentPage() {
         )}
       </label>
     );
+  };
+  const contactLocation = (kind: "sender" | "recipient") => {
+    const contact = values[kind];
+    const noteError = errors[kind]?.addressNote;
+    return <>
+      <label className={styles.field}>
+        <span className={styles.label}>Ghi chú địa chỉ chi tiết</span>
+        <textarea className={styles.textarea} rows={2} maxLength={500}
+          placeholder="Số nhà, ngõ/ngách, tầng/tòa nhà, hướng dẫn tìm đường..."
+          aria-invalid={Boolean(noteError)} {...register(`${kind}.addressNote`)} />
+        {noteError && <span className={styles.fieldError} role="alert">{noteError.message}</span>}
+      </label>
+      <LocationPickerMap label={kind === "sender" ? "Bản đồ địa chỉ người gửi" : "Bản đồ địa chỉ người nhận"}
+        pin={parseCoordinates(contact.latitude, contact.longitude)}
+        referencePin={kind === "sender" && selectedDropOff ? {
+          label: selectedDropOff.name, color: "orange", latitude: selectedDropOff.latitude, longitude: selectedDropOff.longitude,
+        } : undefined}
+        onAddressChange={address => setValue(`${kind}.address`, address, { shouldDirty: true, shouldValidate: true })}
+        onPinChange={pin => {
+          setValue(`${kind}.latitude`, pin?.latitude ?? null, { shouldDirty: true });
+          setValue(`${kind}.longitude`, pin?.longitude ?? null, { shouldDirty: true });
+          void trigger([`${kind}.latitude`, `${kind}.longitude`]);
+        }} />
+      {errors[kind]?.latitude && <p className={styles.fieldError} role="alert">{errors[kind]?.latitude?.message}</p>}
+      {errors[kind]?.longitude && <p className={styles.fieldError} role="alert">{errors[kind]?.longitude?.message}</p>}
+    </>;
   };
   const locked = mutation.isPending || uncertain;
   const total = declaredTotal(values.items);
@@ -528,13 +568,7 @@ export function CreateShipmentPage() {
                           {dropOffs.data?.items.length === 0 && <p>Chưa có bưu cục nhận hàng. Bạn có thể chọn lấy hàng tận nơi.</p>}
                         </div>
                       )}
-                      <div className={styles.hintBox}>
-                        <MapPin />
-                        <span>
-                          Nhập đầy đủ số nhà, tên đường và phường/xã để nhân
-                          viên tìm đúng địa chỉ.
-                        </span>
-                      </div>
+                      {contactLocation("sender")}
                     </section>
                   )}
                   {step === 1 && (
@@ -552,13 +586,7 @@ export function CreateShipmentPage() {
                           "Địa chỉ giao hàng",
                         )}
                       </div>
-                      <div className={styles.hintBox}>
-                        <MapPin />
-                        <span>
-                          Kiểm tra kỹ số điện thoại và địa chỉ người nhận trước
-                          khi tiếp tục.
-                        </span>
-                      </div>
+                      {contactLocation("recipient")}
                     </section>
                   )}
                   {step === 2 && (
@@ -782,24 +810,25 @@ export function CreateShipmentPage() {
                     <section className={styles.formSection}>
                       <div className={styles.reviewSections}>
                         {(["sender", "recipient"] as const).map(
-                          (kind, index) => (
-                            <ReviewSection
-                              key={kind}
-                              title={index === 0 ? "Người gửi" : "Người nhận"}
-                              onEdit={() => setStep(index)}
-                            >
-                              <p>
-                                <strong>{values[kind].name}</strong> ·{" "}
-                                {values[kind].phone}
-                              </p>
-                              <p>{values[kind].address}</p>
-                              {index === 0 && (
-                                <p className={styles.reviewMeta}>
-                                  Lấy hàng tận nơi
-                                </p>
-                              )}
-                            </ReviewSection>
-                          ),
+                          (kind, index) => {
+                            const contact = values[kind];
+                            const pin = parseCoordinates(contact.latitude, contact.longitude);
+                            const addressNote = contact.addressNote?.trim();
+                            return (
+                              <ReviewSection key={kind} title={index === 0 ? "Người gửi" : "Người nhận"}
+                                onEdit={() => setStep(index)}>
+                                <p><strong>{contact.name}</strong> · {contact.phone}</p>
+                                <p>{contact.address}</p>
+                                {addressNote && <p className={styles.reviewMeta}>
+                                  Ghi chú địa chỉ chi tiết · {addressNote}
+                                </p>}
+                                {pin && <span className="inline-flex w-fit rounded-full bg-muted px-2 py-1 text-xs">
+                                  {pin.latitude.toFixed(5)}, {pin.longitude.toFixed(5)}
+                                </span>}
+                                {index === 0 && <p className={styles.reviewMeta}>{pickupLabel}</p>}
+                              </ReviewSection>
+                            );
+                          },
                         )}
                         <ReviewSection
                           title="Hàng hóa và kiện hàng"
@@ -828,7 +857,7 @@ export function CreateShipmentPage() {
                       <div className={styles.feePanel}>
                         <span>
                           <Truck />
-                          Phí vận chuyển
+                          Cước vận chuyển
                         </span>
                         {quote.isFetching ? (
                           <span className={styles.feeLoading} role="status">
@@ -865,6 +894,38 @@ export function CreateShipmentPage() {
                       </p>
                       <fieldset className={styles.choiceGroup}>
                         <legend className={styles.sectionTitle}>
+                          Người trả cước vận chuyển <b>*</b>
+                        </legend>
+                        <div className={styles.choiceGrid}>
+                          {(["SENDER", "RECIPIENT"] as const).map((payer) => (
+                            <label
+                              key={payer}
+                              className={`${styles.choiceCard} ${shippingPayer === payer ? styles.choiceSelected : ""}`}
+                            >
+                              <input
+                                type="radio"
+                                value={payer}
+                                {...register("shippingPayer", {
+                                  onChange: (event) => {
+                                    if (event.target.value === "RECIPIENT")
+                                      setValue("paymentMethod", "CASH", { shouldValidate: true });
+                                  },
+                                })}
+                              />
+                              <span className={styles.choiceIcon}><Wallet /></span>
+                              <span><strong>{payer === "SENDER"
+                                ? "Người gửi tự thanh toán"
+                                : "Người nhận thanh toán cước"}</strong></span>
+                              {shippingPayer === payer && <CheckCircle2 className={styles.choiceCheck} />}
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                      {shippingPayer === "RECIPIENT" ? (
+                        <p className={styles.hintBox}>Người nhận thanh toán cước vận chuyển khi nhận hàng</p>
+                      ) : (
+                      <fieldset className={styles.choiceGroup}>
+                        <legend className={styles.sectionTitle}>
                           Phương thức thanh toán <b>*</b>
                         </legend>
                         <div className={styles.choiceGrid}>
@@ -890,8 +951,8 @@ export function CreateShipmentPage() {
                               <span>
                                 <strong>
                                   {method === "VNPAY"
-                                    ? "Thanh toán qua VNPay"
-                                    : "Thanh toán tiền mặt"}
+                                    ? "VNPay"
+                                    : "Tiền mặt khi gửi"}
                                 </strong>
                                 <small>
                                   {method === "VNPAY"
@@ -906,15 +967,36 @@ export function CreateShipmentPage() {
                           ))}
                         </div>
                       </fieldset>
+                      )}
+                      <label className={styles.confirmCheck}>
+                        <input type="checkbox" {...register("hasCod")} />
+                        <span>Thu hộ tiền hàng (COD)</span>
+                      </label>
+                      {values.hasCod && (
+                        <label className={styles.field}>
+                          <span className={styles.label}>Tiền thu hộ (COD) · VND</span>
+                          <input
+                            className={styles.input}
+                            inputMode="numeric"
+                            maxLength={13}
+                            aria-invalid={Boolean(errors.codAmount)}
+                            aria-describedby={errors.codAmount ? "cod-amount-error" : undefined}
+                            {...register("codAmount")}
+                          />
+                          {errors.codAmount && (
+                            <span id="cod-amount-error">{renderError(errors.codAmount.message)}</span>
+                          )}
+                        </label>
+                      )}
                       <label className={styles.confirmCheck}>
                         <input
                           type="checkbox"
                           checked={confirmed}
-                          onChange={(e) => setConfirmed(e.target.checked)}
+                          onChange={(e) => setConfirmedFee(e.target.checked && fee !== undefined ? String(fee) : null)}
                         />
                         <span>
-                          Tôi xác nhận thông tin vận đơn và mức phí là chính
-                          xác, hiểu rằng không thể chỉnh sửa sau khi tạo.
+                          Tôi xác nhận thông tin vận đơn và các khoản thu là
+                          chính xác, hiểu rằng không thể chỉnh sửa sau khi tạo.
                         </span>
                       </label>
                     </section>
@@ -951,7 +1033,7 @@ export function CreateShipmentPage() {
                     <Button
                       disabled={
                         mutation.isPending ||
-                        (!uncertain && (!confirmed || !feeReady))
+                        (!uncertain && (!confirmed || !feeReady || !parsed.success))
                       }
                       onClick={submit}
                     >
@@ -996,7 +1078,7 @@ export function CreateShipmentPage() {
                   <div className={styles.summaryDivider} />
                   <div className={styles.summaryRow}>
                     <span>Hình thức nhận hàng</span>
-                    <strong>Lấy tận nơi</strong>
+                    <strong>{pickupLabel}</strong>
                   </div>
                   <div className={styles.summaryRow}>
                     <span>Số mặt hàng</span>
@@ -1011,11 +1093,23 @@ export function CreateShipmentPage() {
                     <strong>{parcel.weightKg || "—"} kg</strong>
                   </div>
                   <div className={styles.summaryDivider} />
-                  <div className={styles.summaryTotal}>
-                    <span>Phí vận chuyển</span>
+                  <div className={styles.summaryRow}>
+                    <span>Cước vận chuyển</span>
                     <strong>
                       {feeReady ? money(fee!) : "Chưa có báo giá"}
                     </strong>
+                  </div>
+                  <div className={styles.summaryRow}>
+                    <span>Người trả cước</span>
+                    <strong>{shippingPayerLabel(shippingPayer)}</strong>
+                  </div>
+                  <div className={styles.summaryRow}>
+                    <span>Tiền thu hộ (COD)</span>
+                    <strong>{codAmount === null ? "—" : money(codAmount)}</strong>
+                  </div>
+                  <div className={styles.summaryTotal}>
+                    <span>Tổng tiền Shipper thu người nhận</span>
+                    <strong>{recipientCollect === null ? "—" : money(recipientCollect)}</strong>
                   </div>
                 </CardContent>
               </Card>

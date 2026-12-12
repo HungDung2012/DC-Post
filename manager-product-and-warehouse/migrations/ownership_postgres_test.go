@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -42,7 +41,7 @@ func ownershipDB(t *testing.T) (*pgx.Conn, context.Context) {
 		t.Fatal(err)
 	}
 	for _, file := range files {
-		if strings.HasPrefix(file, "000006_") {
+		if file >= "000006_" {
 			continue
 		}
 		data, err := os.ReadFile(file)

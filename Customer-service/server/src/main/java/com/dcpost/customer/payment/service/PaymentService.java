@@ -34,7 +34,8 @@ public class PaymentService {
         var shipment = shipments.findLockedById(shipmentId)
                 .filter(value -> Objects.equals(value.getCustomerId(), customerId))
                 .orElseThrow(() -> new PaymentException(SHIPMENT_NOT_FOUND));
-        if (shipment.getPaymentMethod() != PaymentMethod.VNPAY || shipment.getCancelledAt() != null
+        if (shipment.getShippingPayer() == ShippingPayer.RECIPIENT
+                || shipment.getPaymentMethod() != PaymentMethod.VNPAY || shipment.getCancelledAt() != null
                 || (shipment.getCancellationStatus() != CancellationStatus.NONE
                     && shipment.getCancellationStatus() != CancellationStatus.REJECTED))
             throw new PaymentException(PAYMENT_NOT_ALLOWED);

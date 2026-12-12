@@ -32,6 +32,7 @@ type broadcaster interface{ Broadcast(LocationEvent) }
 type retryPolicy struct{ attemptTimeout, initialDelay, maxDelay time.Duration }
 
 var consumerRetry = retryPolicy{attemptTimeout: 5 * time.Second, initialDelay: 250 * time.Millisecond, maxDelay: 10 * time.Second}
+var ensureTopicsFn = EnsureTopics
 
 func retry(ctx context.Context, p retryPolicy, fn func(context.Context) error) error {
 	delay := p.initialDelay
@@ -96,11 +97,12 @@ func validateEvent(e LocationEvent) error {
 type databaseStore struct{ db *gorm.DB }
 
 func (s databaseStore) Save(ctx context.Context, event LocationEvent) (LocationEvent, error) {
-	location := models.ShipperLocation{UserID: event.UserID, Latitude: event.Latitude, Longitude: event.Longitude, AccuracyM: event.AccuracyM, SpeedMPS: event.SpeedMPS, HeadingDeg: event.HeadingDeg, RecordedAt: event.RecordedAt, ReceivedAt: event.ReceivedAt}
+	location := models.ShipperLocation{UserID: event.UserID, Latitude: event.Latitude, Longitude: event.Longitude, AccuracyM: event.AccuracyM, SpeedMPS: event.SpeedMPS, HeadingDeg: event.HeadingDeg, RecordedAt: event.RecordedAt, ReceivedAt: event.ReceivedAt, IsSharing: true, StoppedAt: nil}
 	result := s.db.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "user_id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"latitude", "longitude", "accuracy_m", "speed_mps", "heading_deg", "recorded_at", "received_at"}),
-		Where:     clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: "EXCLUDED.recorded_at > shipper_locations.recorded_at"}}},
+		DoUpdates: clause.AssignmentColumns([]string{"latitude", "longitude", "accuracy_m", "speed_mps", "heading_deg", "recorded_at", "received_at", "is_sharing", "stopped_at"}),
+		Where: clause.Where{Exprs: []clause.Expression{clause.Expr{SQL: `(shipper_locations.stopped_at IS NULL AND EXCLUDED.recorded_at > shipper_locations.recorded_at)
+			OR EXCLUDED.received_at > shipper_locations.stopped_at`}}},
 	}).Create(&location)
 	if result.Error != nil {
 		return LocationEvent{}, result.Error
@@ -112,6 +114,9 @@ func (s databaseStore) Save(ctx context.Context, event LocationEvent) (LocationE
 		var stored models.ShipperLocation
 		if err := s.db.WithContext(ctx).Where("user_id = ?", event.UserID).Take(&stored).Error; err != nil {
 			return LocationEvent{}, err
+		}
+		if !stored.IsSharing {
+			return LocationEvent{}, nil
 		}
 		event.Latitude = stored.Latitude
 		event.Longitude = stored.Longitude
@@ -175,7 +180,7 @@ func processMessage(ctx context.Context, message kafka.Message, store locationSt
 		return err
 	}
 	// Each instance must publish even when another instance already persisted the event.
-	if invalid == nil {
+	if invalid == nil && event.UserID != 0 {
 		hub.Broadcast(event)
 	}
 	return nil
@@ -195,13 +200,21 @@ func ConsumerGroup() string {
 // StartConsumer returns a completion signal. Cancel ctx and wait before closing the DB.
 func StartConsumer(ctx context.Context, db *gorm.DB) <-chan struct{} {
 	done := make(chan struct{})
-	reader := kafka.NewReader(kafka.ReaderConfig{Brokers: brokers(), Topic: Topic(), GroupID: ConsumerGroup(), StartOffset: kafka.FirstOffset, MinBytes: 1, MaxBytes: 10e6, CommitInterval: 0, ReadBackoffMin: 250 * time.Millisecond, ReadBackoffMax: time.Second})
-	dlq := &kafka.Writer{Addr: kafka.TCP(brokers()...), Topic: Topic() + ".dlq", RequiredAcks: kafka.RequireAll, Async: false, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, MaxAttempts: 3, AllowAutoTopicCreation: true}
+	brokerList, topic, group := brokers(), Topic(), ConsumerGroup()
+	dlqTopic := topic + ".dlq"
 	go func() {
 		defer close(done)
+		err := retry(ctx, consumerRetry, func(attempt context.Context) error {
+			return ensureTopicsFn(attempt, brokerList, topic, dlqTopic)
+		})
+		if err != nil || ctx.Err() != nil {
+			return
+		}
+		reader := kafka.NewReader(kafka.ReaderConfig{Brokers: brokerList, Topic: topic, GroupID: group, StartOffset: kafka.FirstOffset, MinBytes: 1, MaxBytes: 10e6, CommitInterval: 0, ReadBackoffMin: 250 * time.Millisecond, ReadBackoffMax: time.Second})
+		dlq := &kafka.Writer{Addr: kafka.TCP(brokerList...), Topic: dlqTopic, RequiredAcks: kafka.RequireAll, Async: false, ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, MaxAttempts: 3, AllowAutoTopicCreation: true}
 		defer reader.Close()
 		defer dlq.Close()
-		log.Printf("Kafka GPS consumer topic=%q group=%q brokers=%v", Topic(), ConsumerGroup(), brokers())
+		log.Printf("Kafka GPS consumer topic=%q group=%q brokers=%v", topic, group, brokerList)
 		// An empty topic is normal: GPS samples are at least 15 seconds apart.
 		// Fetch is a long poll tied to shutdown, not a five-second write attempt.
 		fetchRetry := consumerRetry

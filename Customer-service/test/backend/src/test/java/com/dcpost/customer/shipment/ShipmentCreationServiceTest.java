@@ -1,17 +1,27 @@
 package com.dcpost.customer.shipment;
 
+import com.dcpost.customer.common.exception.ApiExceptionHandler;
 import com.dcpost.customer.integration.pricing.PricingClient;
 import com.dcpost.customer.integration.common.IntegrationException;
 import com.dcpost.customer.integration.pricing.dto.FeeQuote;
 import com.dcpost.customer.integration.warehouse.WarehouseClient;
 import com.dcpost.customer.integration.warehouse.dto.DropOffLocation;
 import com.dcpost.customer.security.CustomerPrincipal;
+import com.dcpost.customer.shipment.controller.ShipmentController;
 import com.dcpost.customer.shipment.dto.CreateShipmentRequest;
 import com.dcpost.customer.shipment.dto.CreateShipmentRequest.*;
+import com.dcpost.customer.shipment.dto.CounterShipmentRequest;
+import com.dcpost.customer.shipment.dto.ShipmentDetailResponse;
+import com.dcpost.customer.shipment.dto.ShipmentListResponse;
+import com.dcpost.customer.security.InternalApiKeyFilter.ServicePrincipal;
 import com.dcpost.customer.shipment.entity.Shipment;
 import com.dcpost.customer.shipment.model.*;
 import com.dcpost.customer.shipment.repository.ShipmentRepository;
 import com.dcpost.customer.shipment.service.*;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
 import java.math.BigDecimal;
@@ -20,12 +30,21 @@ import java.util.List;
 import java.util.Optional;
 import java.sql.SQLException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 class ShipmentCreationServiceTest {
+    private static final JsonMapper JSON = JsonMapper.builder()
+            .findAndAddModules().disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).build();
     static final Instant NOW = Instant.parse("2026-11-24T00:00:00Z");
     static final CustomerPrincipal CUSTOMER = new CustomerPrincipal(1, 0);
     static final BigDecimal FEE = new BigDecimal("25000");
@@ -160,6 +179,197 @@ class ShipmentCreationServiceTest {
         var capture = ArgumentCaptor.forClass(Shipment.class);
         verify(shipments).saveAndFlush(capture.capture());
         return capture.getValue();
+    }
+
+    private CreateShipmentRequest financialRequest(PickupMethod pickup, PaymentMethod payment, String payer, String cod)
+            throws Exception {
+        ObjectNode body = JSON.valueToTree(request(pickup, payment));
+        body.put("shippingPayer", payer);
+        body.put("codAmount", new BigDecimal(cod));
+        return JSON.treeToValue(body, CreateShipmentRequest.class);
+    }
+
+    @Test void omittedPayerAndCodDefaultOnCreationAndCounterCreation() throws Exception {
+        var result = JSON.valueToTree(service.create(CUSTOMER, "defaults",
+                request(PickupMethod.HOME_PICKUP, PaymentMethod.CASH)));
+        assertThat(result.path("shippingPayer").asText()).isEqualTo("SENDER");
+        assertThat(result.path("codAmount").isNumber()).isTrue();
+        assertThat(result.path("recipientCollectAmount").isNumber()).isTrue();
+        assertThat(result.path("codAmount").decimalValue()).isEqualByComparingTo("0");
+        assertThat(result.path("recipientCollectAmount").decimalValue()).isEqualByComparingTo("0");
+
+        ObjectNode counter = JSON.valueToTree(new CounterShipmentRequest(5, null,
+                request(PickupMethod.DROP_OFF, PaymentMethod.CASH)));
+        ((ObjectNode) counter.get("shipment")).remove(List.of("shippingPayer", "codAmount"));
+        var counterResult = JSON.valueToTree(service.createCounter(new ServicePrincipal("warehouse"),
+                "counter-defaults", JSON.treeToValue(counter, CounterShipmentRequest.class)));
+        assertThat(counterResult.path("shippingPayer").asText()).isEqualTo("SENDER");
+        assertThat(counterResult.path("codAmount").isNumber()).isTrue();
+        assertThat(counterResult.path("recipientCollectAmount").isNumber()).isTrue();
+        assertThat(counterResult.path("codAmount").decimalValue()).isEqualByComparingTo("0");
+        assertThat(counterResult.path("recipientCollectAmount").decimalValue()).isEqualByComparingTo("0");
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "SENDER,VNPAY,150000,WAITING_PAYMENT,150000",
+        "SENDER,CASH,200000,PENDING,200000",
+        "RECIPIENT,CASH,150000,PENDING,175000"
+    })
+    void creationReturnsTheRecipientAmountAndPreservesPaymentSyncStatus(
+            String payer, PaymentMethod payment, String cod, SyncStatus status, String collect) throws Exception {
+        var result = JSON.valueToTree(service.create(CUSTOMER, "financial",
+                financialRequest(PickupMethod.HOME_PICKUP, payment, payer, cod)));
+        assertThat(result.path("syncStatus").asText()).isEqualTo(status.name());
+        assertThat(result.path("shippingPayer").asText()).isEqualTo(payer);
+        assertThat(result.path("codAmount").decimalValue()).isEqualByComparingTo(cod);
+        assertThat(result.path("recipientCollectAmount").decimalValue()).isEqualByComparingTo(collect);
+
+        var shipment = saved();
+        when(shipments.findByTrackingCode(shipment.getTrackingCode())).thenReturn(Optional.of(shipment));
+        var snapshot = JSON.valueToTree(new InternalShipmentReadService(shipments).byTracking(shipment.getTrackingCode()))
+                .path("shipment");
+        var summary = JSON.valueToTree(ShipmentListResponse.Summary.from(shipment));
+        for (var response : List.of(snapshot, summary)) {
+            assertThat(response.path("shippingPayer").asText()).isEqualTo(payer);
+            assertThat(response.path("codAmount").decimalValue()).isEqualByComparingTo(cod);
+            assertThat(response.path("recipientCollectAmount").decimalValue()).isEqualByComparingTo(collect);
+        }
+    }
+
+    @Test void recipientPayerRejectsVnPayBeforePricing() throws Exception {
+        var request = financialRequest(PickupMethod.HOME_PICKUP, PaymentMethod.VNPAY, "RECIPIENT", "0");
+        assertThatThrownBy(() -> service.create(CUSTOMER, "invalid-payment", request))
+                .isInstanceOfSatisfying(ShipmentCreationException.class,
+                        error -> assertThat(error.code()).isEqualTo(ShipmentCreationException.Code.INVALID_SHIPMENT));
+        verifyNoInteractions(pricing);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"-1", "100.50", "10000000000000"})
+    void invalidCodIsRejectedBeforePricing(String cod) throws Exception {
+        var request = financialRequest(PickupMethod.HOME_PICKUP, PaymentMethod.CASH, "SENDER", cod);
+        assertThatThrownBy(() -> service.create(CUSTOMER, "invalid-cod", request))
+                .isInstanceOfSatisfying(jakarta.validation.ConstraintViolationException.class,
+                        error -> assertThat(error.getConstraintViolations())
+                                .anyMatch(violation -> violation.getPropertyPath().toString().equals("codAmount")));
+        verifyNoInteractions(pricing);
+    }
+
+    @Test void changingThePayerOrCodConflictsWithAnExistingRequestKey() throws Exception {
+        var first = service.create(CUSTOMER, "money-replay", request(PickupMethod.HOME_PICKUP, PaymentMethod.CASH));
+        var stored = saved();
+        when(shipments.findByCreationRequestScopeAndCreationRequestKey("customer:1", "money-replay"))
+                .thenReturn(Optional.of(stored));
+        assertThat(service.create(CUSTOMER, "money-replay",
+                financialRequest(PickupMethod.HOME_PICKUP, PaymentMethod.CASH, "SENDER", "0.00"))).isEqualTo(first);
+        for (var change : List.of(
+                financialRequest(PickupMethod.HOME_PICKUP, PaymentMethod.CASH, "RECIPIENT", "0"),
+                financialRequest(PickupMethod.HOME_PICKUP, PaymentMethod.CASH, "SENDER", "1"))) {
+            assertThatThrownBy(() -> service.create(CUSTOMER, "money-replay", change))
+                    .isInstanceOfSatisfying(ShipmentCreationException.class,
+                            error -> assertThat(error.code()).isEqualTo(ShipmentCreationException.Code.IDEMPOTENCY_CONFLICT));
+        }
+    }
+
+    @Test void defaultFinancialTermsRetainPreCodHashesForOnlineAndCounterRequests() {
+        service.create(CUSTOMER, "legacy-online", request(PickupMethod.HOME_PICKUP, PaymentMethod.CASH));
+        service.createCounter(new ServicePrincipal("warehouse"), "legacy-counter",
+                new CounterShipmentRequest(5, null, request(PickupMethod.DROP_OFF, PaymentMethod.CASH)));
+
+        var capture = ArgumentCaptor.forClass(Shipment.class);
+        verify(shipments, times(2)).saveAndFlush(capture.capture());
+        assertThat(capture.getAllValues()).extracting(Shipment::getCreationRequestHash).containsExactly(
+                "0bcf895aaa81b777ac5af43be087a9aef9820efd2577eff5abf7d4497e90544d",
+                "a34f392f286e9b926cede374b08664495d3a3406a34c1ee05e83ced51410ae69");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void contactLocationsAreSavedAndExposedInCanonicalSnapshots(boolean counter) throws Exception {
+        var body = locationRequest(counter);
+        setLocation((ObjectNode) body.get("sender"), "21.0285000", "105.8542000", "Tầng 2, ngõ 12");
+        setLocation((ObjectNode) body.get("recipient"), "0", "-180", "Cổng bên phải");
+        var request = JSON.treeToValue(body, CreateShipmentRequest.class);
+        if (counter) {
+            service.createCounter(new ServicePrincipal("warehouse"), "pin", new CounterShipmentRequest(5, null, request));
+        } else {
+            service.create(CUSTOMER, "pin", request);
+        }
+        var stored = saved();
+        when(shipments.findByTrackingCode(stored.getTrackingCode())).thenReturn(Optional.of(stored));
+        var detail = ShipmentDetailResponse.Snapshot.from(stored);
+        var canonical = new InternalShipmentReadService(shipments).byTracking(stored.getTrackingCode()).shipment();
+        for (var response : List.<JsonNode>of(JSON.valueToTree(detail), JSON.valueToTree(canonical))) {
+            assertThat(response.at("/sender/latitude").isNumber()).isTrue();
+            assertThat(response.at("/sender/latitude").decimalValue()).isEqualByComparingTo("21.0285");
+            assertThat(response.at("/sender/longitude").decimalValue()).isEqualByComparingTo("105.8542");
+            assertThat(response.at("/sender/addressNote").asText()).isEqualTo("Tầng 2, ngõ 12");
+            assertThat(response.at("/recipient/latitude").isNumber()).isTrue();
+            assertThat(response.at("/recipient/latitude").decimalValue()).isEqualByComparingTo("0");
+            assertThat(response.at("/recipient/longitude").decimalValue()).isEqualByComparingTo("-180");
+            assertThat(response.at("/recipient/addressNote").asText()).isEqualTo("Cổng bên phải");
+        }
+    }
+
+    @Test void explicitNullLocationsReplayTheLegacyRequestHash() throws Exception {
+        var body = locationRequest(false);
+        for (var party : List.of("sender", "recipient")) {
+            var contact = (ObjectNode) body.get(party);
+            contact.putNull("latitude").putNull("longitude").putNull("addressNote");
+        }
+        service.create(CUSTOMER, "legacy-location", JSON.treeToValue(body, CreateShipmentRequest.class));
+        assertThat(saved().getCreationRequestHash())
+                .isEqualTo("0bcf895aaa81b777ac5af43be087a9aef9820efd2577eff5abf7d4497e90544d");
+    }
+
+    @Test void changingAContactNoteOrPinConflictsWithAnExistingRequestKey() throws Exception {
+        var body = locationRequest(false);
+        var sender = (ObjectNode) body.get("sender");
+        setLocation(sender, "21.0285", "105.8542", "Tầng 2");
+        var first = service.create(CUSTOMER, "location-replay", JSON.treeToValue(body, CreateShipmentRequest.class));
+        var stored = saved();
+        when(shipments.findByCreationRequestScopeAndCreationRequestKey("customer:1", "location-replay"))
+                .thenReturn(Optional.of(stored));
+        sender.put("latitude", new BigDecimal("21.0285000"));
+        assertThat(service.create(CUSTOMER, "location-replay", JSON.treeToValue(body, CreateShipmentRequest.class)))
+                .isEqualTo(first);
+        for (var change : List.of("addressNote", "latitude")) {
+            var edited = body.deepCopy();
+            var contact = (ObjectNode) edited.get("sender");
+            if (change.equals("addressNote")) contact.put(change, "Tầng 3");
+            else contact.put(change, new BigDecimal("21"));
+            var request = JSON.treeToValue(edited, CreateShipmentRequest.class);
+            assertThatThrownBy(() -> service.create(CUSTOMER, "location-replay", request))
+                    .isInstanceOfSatisfying(ShipmentCreationException.class,
+                            error -> assertThat(error.code()).isEqualTo(ShipmentCreationException.Code.IDEMPOTENCY_CONFLICT));
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"21,", "95,105", "21,181"})
+    void invalidContactCoordinatesAreRejectedBeforePricing(String latitude, String longitude) throws Exception {
+        var body = locationRequest(false);
+        setLocation((ObjectNode) body.get("sender"), latitude, longitude, null);
+        var request = JSON.treeToValue(body, CreateShipmentRequest.class);
+        assertThatThrownBy(() -> service.create(CUSTOMER, "invalid-pin", request))
+                .isInstanceOf(jakarta.validation.ConstraintViolationException.class);
+        var mvc = MockMvcBuilders.standaloneSetup(new ShipmentController(service, null, null))
+                .setControllerAdvice(new ApiExceptionHandler()).build();
+        mvc.perform(post("/api/v1/customer/shipments").header("Idempotency-Key", "invalid-pin")
+                .contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsBytes(body)))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+        verifyNoInteractions(pricing);
+    }
+
+    private static ObjectNode locationRequest(boolean counter) {
+        return JSON.valueToTree(request(counter ? PickupMethod.DROP_OFF : PickupMethod.HOME_PICKUP, PaymentMethod.CASH));
+    }
+
+    private static void setLocation(ObjectNode contact, String latitude, String longitude, String note) {
+        contact.put("latitude", new BigDecimal(latitude));
+        if (longitude != null) contact.put("longitude", new BigDecimal(longitude));
+        if (note != null) contact.put("addressNote", note);
     }
 
     /** Equivalent normalized payloads replay before calling unavailable external dependencies. */

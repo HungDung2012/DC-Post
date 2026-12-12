@@ -1,13 +1,31 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mergeLocations, createGPSGate, GPS_INTERVAL_MS } from './gps.ts'
+import * as gps from './gps.ts'
 
 const point = (id, timestamp, latitude = 10) => ({ shipper_user_id: id, latitude, longitude: 106, recorded_at: timestamp, received_at: '2026-12-06T12:00:00Z' })
+test('a stop event removes only the identified shipper', () => {
+  assert.equal(typeof gps.removeLocation, 'function')
+  const stopped = point(7, '2026-12-06T11:00:00Z')
+  const other = point(8, '2026-12-06T11:00:01Z')
+  const active = [stopped, other]
+  assert.deepEqual(gps.removeLocation(active, 7), [other])
+  assert.deepEqual(gps.removeLocation(active, 99), active)
+  assert.deepEqual(active, [stopped, other])
+})
 test('a reconnect snapshot cannot overwrite a newer socket event, regardless of receipt time', () => {
   const live = point(7, '2026-12-06T11:00:00Z', 11)
   const snapshot = { ...point(7, '2026-12-06T10:00:00Z'), received_at: '2026-12-06T13:00:00Z' }
   assert.deepEqual(mergeLocations([live], [snapshot]), [live])
   assert.deepEqual(mergeLocations([snapshot], [live]), [live])
+})
+test('a tracking snapshot removes absent shippers while preserving fresher locations', () => {
+  const live = point(7, '2026-12-06T11:00:00Z', 11)
+  const stopped = point(8, '2026-12-06T11:00:01Z')
+  const snapshot = point(7, '2026-12-06T10:00:00Z')
+  assert.equal(typeof gps.reconcileLocationSnapshot, 'function')
+  assert.deepEqual(gps.reconcileLocationSnapshot([live, stopped], [snapshot]), [live])
+  assert.deepEqual(gps.reconcileLocationSnapshot([live], []), [])
 })
 test('stale and duplicate events do not move the marker backwards', () => {
   const live = point(7, '2026-12-06T11:00:00.123456Z', 11)

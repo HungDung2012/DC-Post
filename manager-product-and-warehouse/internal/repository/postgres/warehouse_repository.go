@@ -24,25 +24,32 @@ func NewWarehouseRepository(pool *pgxpool.Pool) *WarehouseRepository {
 	return &WarehouseRepository{pool: pool}
 }
 
-const warehouseColumns = "warehouse_id, warehouse_name, address, is_drop_off"
+const warehouseColumns = `warehouse_id, warehouse_name, address, is_drop_off,
+	latitude, longitude, address_note, warehouse_type, region_code, parent_hub_id`
 
 func scanWarehouse(row pgx.CollectableRow) (domain.Warehouse, error) {
 	var w domain.Warehouse
-	err := row.Scan(&w.ID, &w.Name, &w.Address, &w.IsDropOff)
+	err := row.Scan(&w.ID, &w.Name, &w.Address, &w.IsDropOff,
+		&w.Latitude, &w.Longitude, &w.AddressNote, &w.WarehouseType, &w.RegionCode, &w.ParentHubID)
 	return w, err
 }
 
 func (r *WarehouseRepository) CreateWarehouse(ctx context.Context, w *domain.Warehouse) error {
 	return GetQuerier(ctx, r.pool).QueryRow(ctx, `
-		INSERT INTO warehouses (warehouse_name, address, is_drop_off) VALUES ($1, $2, $3)
-		RETURNING warehouse_id`, w.Name, w.Address, w.IsDropOff).Scan(&w.ID)
+		INSERT INTO warehouses (warehouse_name, address, is_drop_off, latitude, longitude,
+			address_note, warehouse_type, region_code, parent_hub_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		RETURNING warehouse_id`, w.Name, w.Address, w.IsDropOff, w.Latitude, w.Longitude,
+		w.AddressNote, w.WarehouseType, w.RegionCode, w.ParentHubID).Scan(&w.ID)
 }
 
 func (r *WarehouseRepository) GetWarehouseByID(ctx context.Context, id int) (*domain.Warehouse, error) {
-	var w domain.Warehouse
-	err := GetQuerier(ctx, r.pool).QueryRow(ctx,
-		"SELECT "+warehouseColumns+" FROM warehouses WHERE warehouse_id = $1", id).
-		Scan(&w.ID, &w.Name, &w.Address, &w.IsDropOff)
+	rows, err := GetQuerier(ctx, r.pool).Query(ctx,
+		"SELECT "+warehouseColumns+" FROM warehouses WHERE warehouse_id = $1", id)
+	if err != nil {
+		return nil, err
+	}
+	w, err := pgx.CollectExactlyOneRow(rows, scanWarehouse)
 	if err != nil {
 		return nil, repositoryRowError(err)
 	}
@@ -63,14 +70,43 @@ func (r *WarehouseRepository) ListDropOffWarehouses(ctx context.Context) ([]doma
 }
 
 func (r *WarehouseRepository) UpdateWarehouse(ctx context.Context, w *domain.Warehouse, isDropOff *bool) error {
-	err := GetQuerier(ctx, r.pool).QueryRow(ctx, `
-		UPDATE warehouses SET warehouse_name = $2, address = $3, is_drop_off = COALESCE($4, is_drop_off)
-		WHERE warehouse_id = $1 RETURNING is_drop_off`, w.ID, w.Name, w.Address, isDropOff).
-		Scan(&w.IsDropOff)
-	return repositoryRowError(err)
+	return r.UpdateWarehouseFields(ctx, w, isDropOff, domain.WarehouseUpdateFields{
+		Coordinates: w.Latitude != nil && w.Longitude != nil, AddressNote: w.AddressNote != "",
+		WarehouseType: w.WarehouseType != "", RegionCode: w.RegionCode != "", ParentHubID: w.ParentHubID != nil,
+	})
+}
+
+func (r *WarehouseRepository) UpdateWarehouseFields(ctx context.Context, w *domain.Warehouse, isDropOff *bool, fields domain.WarehouseUpdateFields) error {
+	rows, err := GetQuerier(ctx, r.pool).Query(ctx, `
+		UPDATE warehouses SET warehouse_name = $2, address = $3, is_drop_off = COALESCE($4, is_drop_off),
+			latitude = CASE WHEN $11 THEN $5 ELSE latitude END,
+			longitude = CASE WHEN $11 THEN $6 ELSE longitude END,
+			address_note = CASE WHEN $12 THEN $7 ELSE address_note END,
+			warehouse_type = CASE WHEN $13 THEN $8 ELSE warehouse_type END,
+			region_code = CASE WHEN $14 THEN $9 ELSE region_code END,
+			parent_hub_id = CASE WHEN $15 THEN $10 ELSE parent_hub_id END
+		WHERE warehouse_id = $1 RETURNING `+warehouseColumns, w.ID, w.Name, w.Address, isDropOff,
+		w.Latitude, w.Longitude, w.AddressNote, w.WarehouseType, w.RegionCode, w.ParentHubID,
+		fields.Coordinates, fields.AddressNote, fields.WarehouseType, fields.RegionCode, fields.ParentHubID)
+	if err != nil {
+		return err
+	}
+	updated, err := pgx.CollectExactlyOneRow(rows, scanWarehouse)
+	if err != nil {
+		return repositoryRowError(err)
+	}
+	*w = updated
+	return nil
 }
 
 func (r *WarehouseRepository) SetStaffOwner(staff *owner.StaffClient) { r.staff = staff }
+
+func (r *WarehouseRepository) CountStaffWarehouses(ctx context.Context, userID int) (int64, error) {
+	var count int64
+	err := GetQuerier(ctx, r.pool).QueryRow(ctx, "SELECT COUNT(*) FROM warehouse_staff WHERE user_id = $1", userID).Scan(&count)
+	return count, err
+}
+
 func (r *WarehouseRepository) StaffUserExists(ctx context.Context, userID int) (bool, error) {
 	if r.staff == nil {
 		return false, owner.ErrUnavailable

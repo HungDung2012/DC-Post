@@ -3,6 +3,27 @@ import test from 'node:test'
 
 const client = () => import('../../api/warehouseClient.ts')
 
+test('Warehouse access denials explain the assignment rule in Vietnamese', async () => {
+  const { createWarehouseClient } = await client()
+  const message = 'Bạn chưa được phân công vào kho xử lý vận đơn này hoặc vận đơn chưa thuộc kho nào.'
+  for (const [status, error] of [
+    [403, { code: 'ERR_WAREHOUSE_ACCESS_DENIED', message: 'Access denied' }],
+    [403, { code: 'ERR_FORBIDDEN', message: 'Warehouse access denied' }],
+    [200, { code: 'ERR_WAREHOUSE_ACCESS_DENIED', message: 'Warehouse access denied' }],
+  ]) {
+    const api = createWarehouseClient('https://example.test', {
+      getToken: () => 'staff-token', expire: () => assert.fail('A denial should keep the session'),
+    }, async () => {
+      const response = { status, data: { success: false, error } }
+      if (status === 200) return response
+      throw { response }
+    })
+    await assert.rejects(api.scanTrackingEvent(17, { status_code: 'IN_TRANSIT', request_key: 'scan-1' }), {
+      status, code: error.code, message,
+    })
+  }
+})
+
 test('Warehouse client sends the Warehouse URLs, bearer token and Go DTOs', async () => {
   const { createWarehouseClient } = await client()
   const calls = []

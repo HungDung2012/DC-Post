@@ -1,5 +1,10 @@
 import './pages/gps.test.mjs'
+import './pages/shipperAutoGps.test.mjs'
+import './pages/usersValidation.test.mjs'
 import './pages/warehouse/warehouseRoleAccess.test.mjs'
+import './pages/parcelAssignment.test.mjs'
 import './pages/warehouse/warehouseClient.test.mjs'
 import './pages/warehouse/warehouseOperations.test.mjs'
+import './pages/warehouse/transferRouting.test.mjs'
+import './components/locationPicker.test.mjs'
 

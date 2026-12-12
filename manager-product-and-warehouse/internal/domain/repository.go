@@ -83,6 +83,24 @@ type ShipmentRepository interface {
 	ListTrackingEvents(ctx context.Context, shipmentID int) ([]ShipmentTrackingEvent, error)
 }
 
+type ShipmentTransferRepository interface {
+	// ReplaceTransferLegs retains legs whose IDs appear in the new route.
+	// Callers must lock the shipment in the same transaction before writing legs.
+	ReplaceTransferLegs(ctx context.Context, shipmentID int, legs []ShipmentTransferLeg) error
+	ListTransferLegs(ctx context.Context, shipmentID int) ([]ShipmentTransferLeg, error)
+	UpdateTransferLeg(ctx context.Context, leg *ShipmentTransferLeg) error
+}
+
+type ShipmentAssignmentRepository interface {
+	CreateAssignmentOffer(context.Context, *ShipmentAssignmentOffer) error
+	GetPendingOfferByShipmentAndShipper(ctx context.Context, shipmentID, shipperID int) (*ShipmentAssignmentOffer, error)
+	UpdateAssignmentOffer(context.Context, *ShipmentAssignmentOffer) error
+	ListDeclinedShipperIDs(context.Context, int) ([]int, error)
+	ListPendingOffersByShipper(context.Context, int) ([]ShipmentAssignmentOffer, error)
+	CancelPendingOffersForShipment(context.Context, int) error
+	CountActiveShipperLoads(context.Context) (map[int]int, error)
+}
+
 type TxManager interface {
 	WithTransaction(ctx context.Context, fn func(txCtx context.Context) error) error
 }

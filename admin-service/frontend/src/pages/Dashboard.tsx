@@ -124,7 +124,7 @@ export default function Dashboard() {
               <Link to="/shippers" className="quick-access-item"><span className="quick-access-icon quick-blue"><CarOutlined /></span><span><strong>Nhân viên vận chuyển</strong><small>Hồ sơ, khu vực và phương tiện</small></span><ArrowRightOutlined className="quick-arrow" /></Link>
               <Link to="/users" className="quick-access-item"><span className="quick-access-icon quick-violet"><UserOutlined /></span><span><strong>Tài khoản người dùng</strong><small>Thông tin và trạng thái truy cập</small></span><ArrowRightOutlined className="quick-arrow" /></Link>
               <Link to="/roles" className="quick-access-item"><span className="quick-access-icon quick-green"><SafetyCertificateOutlined /></span><span><strong>Vai trò & phân quyền</strong><small>Quản trị viên và Shipper</small></span><ArrowRightOutlined className="quick-arrow" /></Link>
-              <Link to="/tracking" className="quick-access-item"><span className="quick-access-icon quick-cyan"><EnvironmentOutlined /></span><span><strong>Theo dõi vị trí GPS</strong><small>Cập nhật trực tiếp qua WebSocket</small></span><ArrowRightOutlined className="quick-arrow" /></Link>
+              <Link to="/tracking" className="quick-access-item"><span className="quick-access-icon quick-cyan"><EnvironmentOutlined /></span><span><strong>Theo dõi vị trí GPS</strong><small>Xem vị trí nhân viên vận chuyển</small></span><ArrowRightOutlined className="quick-arrow" /></Link>
             </div>
           </Card>
         </Col>

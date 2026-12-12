@@ -84,6 +84,13 @@ class PaymentServiceTest {
         verifyNoInteractions(provider); verify(payments, never()).saveAndFlush(any());
     }
 
+    @Test void recipientPayerCannotStartSenderPaymentEvenWithInconsistentPaymentState() {
+        when(shipment.getShippingPayer()).thenReturn(ShippingPayer.RECIPIENT);
+        assertThatThrownBy(() -> service.createVnPayPayment(7, 12, "127.0.0.1"))
+                .isInstanceOf(PaymentException.class).hasMessage("PAYMENT_NOT_ALLOWED");
+        verifyNoInteractions(payments, provider);
+    }
+
     /** Already-paid or unresolved attempts prevent a second payment, including locally expired pending attempts. */
     @Test void Test_createVnPayPayment_005() {
         var existing = new Payment(12, BigDecimal.ONE, PaymentMethod.VNPAY, "oldRef", "TEST0001", "20261129115900", now.plusSeconds(60), now);

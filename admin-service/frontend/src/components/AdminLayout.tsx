@@ -47,6 +47,7 @@ const warehouseLinks: NavItem[] = [
   { key: '/products', icon: <InboxOutlined />, label: 'Sản phẩm' },
   { key: '/inventory', icon: <DatabaseOutlined />, label: 'Tồn kho & Giao dịch' },
   { key: '/parcels', icon: <BarcodeOutlined />, label: 'Vận đơn & Quét hành trình' },
+  { key: '/parcel-assignment', icon: <AuditOutlined />, label: 'Phân công kiện hàng' },
 ]
 const profile: NavItem = { key: '/profile', icon: <UserOutlined />, label: 'Tài khoản của tôi' }
 const adminGroups: NavGroup[] = [
@@ -58,7 +59,6 @@ const adminGroups: NavGroup[] = [
       { key: '/users', icon: <TeamOutlined />, label: 'Quản lý tài khoản' },
       { key: '/roles', icon: <SafetyCertificateOutlined />, label: 'Phân quyền' },
       { key: '/tracking', icon: <EnvironmentOutlined />, label: 'Theo dõi GPS' },
-      { key: '/parcel-assignment', icon: <AuditOutlined />, label: 'Phân công kiện hàng' },
     ],
   },
   { label: 'Quản lý Kho & Vận đơn', items: warehouseLinks },

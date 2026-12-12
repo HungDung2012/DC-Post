@@ -18,10 +18,16 @@ func NewShipmentRepository(pool *pgxpool.Pool) *ShipmentRepository {
 	return &ShipmentRepository{pool: pool}
 }
 
-const shipmentColumns = `shipment_id, tracking_code, shipper_id, status_id, current_warehouse_id, delivered_at, accepted_at, updated_at`
+const shipmentColumns = `shipment_id, tracking_code, shipper_id, status_id, current_warehouse_id, delivered_at, accepted_at, updated_at, assignment_status, offered_shipper_id, offered_at, destination_warehouse_id, next_warehouse_id, pending_receive_warehouse_id`
 
 func (r *ShipmentRepository) Create(ctx context.Context, s *domain.Shipment) error {
-	err := GetQuerier(ctx, r.pool).QueryRow(ctx, `INSERT INTO shipment_operations (tracking_code,shipper_id,status_id,current_warehouse_id,delivered_at) VALUES ($1,$2,$3,$4,$5) RETURNING shipment_id,accepted_at,updated_at`, s.TrackingCode, s.ShipperID, s.StatusID, s.CurrentWarehouseID, s.DeliveredAt).Scan(&s.ID, &s.CreatedAt, &s.UpdatedAt)
+	err := GetQuerier(ctx, r.pool).QueryRow(ctx, `INSERT INTO shipment_operations
+		(tracking_code,shipper_id,status_id,current_warehouse_id,delivered_at,assignment_status,
+		 destination_warehouse_id,next_warehouse_id,pending_receive_warehouse_id)
+		VALUES ($1,$2,$3,$4,$5,CASE WHEN $2::integer IS NULL THEN 'UNASSIGNED' ELSE 'ACCEPTED' END,$6,$7,$8)
+		RETURNING shipment_id,accepted_at,updated_at,assignment_status`, s.TrackingCode, s.ShipperID, s.StatusID,
+		s.CurrentWarehouseID, s.DeliveredAt, s.DestinationWarehouseID, s.NextWarehouseID, s.PendingReceiveWarehouseID).
+		Scan(&s.ID, &s.CreatedAt, &s.UpdatedAt, &s.AssignmentStatus)
 	return businessCodeError(err, "shipments_tracking_code_key")
 }
 
@@ -110,18 +116,28 @@ func (r *ShipmentRepository) GetPublicTracking(ctx context.Context, code string)
 }
 
 func (r *ShipmentRepository) getShipment(ctx context.Context, where string, value any) (*domain.Shipment, error) {
-	var s domain.Shipment
-	err := GetQuerier(ctx, r.pool).QueryRow(ctx, "SELECT "+shipmentColumns+" FROM shipment_operations WHERE "+where, value).
-		Scan(&s.ID, &s.TrackingCode, &s.ShipperID, &s.StatusID, &s.CurrentWarehouseID, &s.DeliveredAt, &s.CreatedAt, &s.UpdatedAt)
-	s.SourceType = domain.ShipmentSourceCustomerParcel
+	s, err := scanShipment(GetQuerier(ctx, r.pool).QueryRow(ctx, "SELECT "+shipmentColumns+" FROM shipment_operations WHERE "+where, value))
 	if err != nil {
 		return nil, repositoryRowError(err)
 	}
 	return &s, nil
 }
 
+func scanShipment(row pgx.Row) (domain.Shipment, error) {
+	s := domain.Shipment{SourceType: domain.ShipmentSourceCustomerParcel}
+	err := row.Scan(&s.ID, &s.TrackingCode, &s.ShipperID, &s.StatusID, &s.CurrentWarehouseID,
+		&s.DeliveredAt, &s.CreatedAt, &s.UpdatedAt, &s.AssignmentStatus, &s.OfferedShipperID, &s.OfferedAt,
+		&s.DestinationWarehouseID, &s.NextWarehouseID, &s.PendingReceiveWarehouseID)
+	return s, err
+}
+
 func (r *ShipmentRepository) Update(ctx context.Context, s *domain.Shipment) error {
-	return repositoryRowError(GetQuerier(ctx, r.pool).QueryRow(ctx, `UPDATE shipment_operations SET shipper_id=$2,status_id=$3,current_warehouse_id=$4,delivered_at=$5,updated_at=clock_timestamp() WHERE shipment_id=$1 RETURNING updated_at`, s.ID, s.ShipperID, s.StatusID, s.CurrentWarehouseID, s.DeliveredAt).Scan(&s.UpdatedAt))
+	return repositoryRowError(GetQuerier(ctx, r.pool).QueryRow(ctx, `UPDATE shipment_operations
+		SET shipper_id=$2,status_id=$3,current_warehouse_id=$4,delivered_at=$5,assignment_status=$6,
+			offered_shipper_id=$7,offered_at=$8,destination_warehouse_id=$9,next_warehouse_id=$10,
+			pending_receive_warehouse_id=$11,updated_at=clock_timestamp() WHERE shipment_id=$1 RETURNING updated_at`,
+		s.ID, s.ShipperID, s.StatusID, s.CurrentWarehouseID, s.DeliveredAt, s.AssignmentStatus, s.OfferedShipperID, s.OfferedAt,
+		s.DestinationWarehouseID, s.NextWarehouseID, s.PendingReceiveWarehouseID).Scan(&s.UpdatedAt))
 }
 
 func (r *ShipmentRepository) GetStatusByID(ctx context.Context, id int) (*domain.ShipmentStatus, error) {

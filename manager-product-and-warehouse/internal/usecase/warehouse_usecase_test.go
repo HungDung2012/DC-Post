@@ -2,8 +2,10 @@ package usecase
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +13,64 @@ import (
 	"dc-post/manager-product-and-warehouse/internal/dto"
 	"dc-post/manager-product-and-warehouse/pkg/apperror"
 )
+
+func TestWarehouseCreateAndDropOffExposeLocationAndTopology(t *testing.T) {
+	uc, _ := warehouseFixture()
+	var req dto.WarehouseReq
+	if err := json.Unmarshal([]byte(`{"warehouse_name":"Bưu cục","address":"Hà Nội","latitude":0,"longitude":105.8542,"address_note":"Cổng số 2","warehouse_type":"BRANCH","region_code":"HN","parent_hub_id":1}`), &req); err != nil {
+		t.Fatal(err)
+	}
+	created, err := uc.CreateWarehouse(t.Context(), Actor{UserID: 1, Role: RoleAdmin}, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory, err := uc.ListDropOffWarehouses(t.Context())
+	if err != nil || len(directory) != 1 {
+		t.Fatalf("directory=%+v error=%v", directory, err)
+	}
+	for _, output := range []any{created, directory[0]} {
+		data, err := json.Marshal(output)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]any
+		if err := json.Unmarshal(data, &fields); err != nil {
+			t.Fatal(err)
+		}
+		for key, want := range map[string]any{"latitude": float64(0), "longitude": 105.8542,
+			"address_note": "Cổng số 2", "warehouse_type": "BRANCH", "region_code": "HN", "parent_hub_id": float64(1)} {
+			if fields[key] != want {
+				t.Errorf("%s = %v, want %v in %s", key, fields[key], want, data)
+			}
+		}
+	}
+}
+
+func TestWarehouseLocationValidation(t *testing.T) {
+	for _, tc := range []struct{ name, fields string }{
+		{"partial latitude", `,"latitude":21`},
+		{"partial longitude", `,"longitude":105`},
+		{"latitude out of range", `,"latitude":95,"longitude":105`},
+		{"longitude out of range", `,"latitude":21,"longitude":-181`},
+		{"note too long", `,"address_note":"` + strings.Repeat("ệ", 501) + `"`},
+		{"region too long", `,"region_code":"` + strings.Repeat("ệ", 65) + `"`},
+		{"unknown type", `,"warehouse_type":"OTHER"`},
+		{"self as parent", `,"parent_hub_id":1`},
+		{"missing parent", `,"parent_hub_id":99`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			uc, _ := warehouseFixture()
+			var req dto.WarehouseReq
+			if err := json.Unmarshal([]byte(`{"warehouse_name":"Bưu cục","address":"Hà Nội"`+tc.fields+`}`), &req); err != nil {
+				t.Fatal(err)
+			}
+			_, err := uc.UpdateWarehouse(t.Context(), Actor{UserID: 1, Role: RoleAdmin}, 1, req)
+			if !errors.Is(err, apperror.ErrInvalidRequest) {
+				t.Fatalf("got %v, want invalid request", err)
+			}
+		})
+	}
+}
 
 type warehouseMemory struct {
 	domain.WarehouseRepository
@@ -65,6 +125,26 @@ func (m *warehouseMemory) UpdateWarehouse(_ context.Context, warehouse *domain.W
 	}
 	m.warehouses[warehouse.ID] = *warehouse
 	return nil
+}
+
+func (m *warehouseMemory) UpdateWarehouseFields(ctx context.Context, warehouse *domain.Warehouse, isDropOff *bool, fields domain.WarehouseUpdateFields) error {
+	stored := m.warehouses[warehouse.ID]
+	if !fields.Coordinates {
+		warehouse.Latitude, warehouse.Longitude = stored.Latitude, stored.Longitude
+	}
+	if !fields.AddressNote {
+		warehouse.AddressNote = stored.AddressNote
+	}
+	if !fields.WarehouseType {
+		warehouse.WarehouseType = stored.WarehouseType
+	}
+	if !fields.RegionCode {
+		warehouse.RegionCode = stored.RegionCode
+	}
+	if !fields.ParentHubID {
+		warehouse.ParentHubID = stored.ParentHubID
+	}
+	return m.UpdateWarehouse(ctx, warehouse, isDropOff)
 }
 
 func (m *warehouseMemory) ListWarehouses(_ context.Context, page domain.Page) ([]domain.Warehouse, int, error) {

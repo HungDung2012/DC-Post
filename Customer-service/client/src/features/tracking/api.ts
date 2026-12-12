@@ -7,8 +7,17 @@ export interface PublicTracking {
   publicEvents: { sourceStatus: string; occurredAt: string; area: string | null }[];
 }
 
+export interface DropOffWarehouse {
+  warehouseId: number;
+  name: string;
+  address: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  addressNote?: string | null;
+}
+
 export interface DropOffWarehouses {
-  items: { warehouseId: number; name: string; address: string }[];
+  items: DropOffWarehouse[];
 }
 
 export async function getPublicTracking(code: string, signal?: AbortSignal) {

@@ -156,6 +156,19 @@ class DevelopmentAdapterTest {
                 .getDropOffLocations()).isInstanceOf(IntegrationException.class);
     }
 
+    @Test void publicDropOffDirectoryPreservesWarehouseLocations() {
+        respond("/api/v1/public/warehouses/drop-off", 200, envelope("""
+                [{"warehouse_id":101,"warehouse_name":"Bưu cục","address":"Hà Nội",
+                  "latitude":21.0285,"longitude":105.8542,"address_note":"Cổng số 2"}]
+                """));
+        var adapter = new WarehouseHttpAdapter(baseUrl, Duration.ofSeconds(1), Duration.ofSeconds(1));
+        var directory = new com.dcpost.customer.publicapi.PublicShippingController(adapter, null).dropOff();
+        com.fasterxml.jackson.databind.JsonNode json = new com.fasterxml.jackson.databind.ObjectMapper().valueToTree(directory);
+        assertThat(json.at("/items/0/latitude").asDouble()).isEqualTo(21.0285);
+        assertThat(json.at("/items/0/longitude").asDouble()).isEqualTo(105.8542);
+        assertThat(json.at("/items/0/addressNote").asText()).isEqualTo("Cổng số 2");
+    }
+
     @Test void sendsRealSubmissionContractAndStableKey() throws Exception {
         var body = new java.util.concurrent.atomic.AtomicReference<String>();
         var key = new java.util.concurrent.atomic.AtomicReference<String>();
@@ -217,6 +230,17 @@ class DevelopmentAdapterTest {
         assertThat(tracking.sourceStatus()).isEqualTo("IN_TRANSIT");
         assertThat(tracking.publicEvents()).hasSize(1);
         assertThat(tracking.privateDetails()).isNull();
+    }
+
+    @Test void warehouseNotCancellableRemainsRejectedOnCommandAndLookup() {
+        var response = envelope("{\"status\":\"REJECTED\",\"tracking_code\":\"DC123\","
+                + "\"request_key\":\"cancel-1\",\"reason\":\"SHIPMENT_NOT_CANCELLABLE\"}");
+        var path = "/api/v1/internal/shipments/submissions/DC123";
+        respond(path + "/cancel", 200, response);
+        respond(path + "/cancellations/cancel-1", 200, response);
+
+        assertThat(shipping().cancel("DC123", "cancel-1", "Changed plans").outcome()).isEqualTo(OperationOutcome.REJECTED);
+        assertThat(shipping().findCancellation("DC123", "cancel-1").status()).isEqualTo(CancellationLookup.Status.REJECTED);
     }
     @Test void sendsApiKeyToInternalEndpoints() {
         var key = new java.util.concurrent.atomic.AtomicReference<String>();

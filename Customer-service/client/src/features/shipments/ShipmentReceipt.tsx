@@ -145,6 +145,9 @@ export function ShipmentReceipt({ shipment }: { shipment: ReceiptShipment }) {
         <div className={styles.totals}>
           <p><span>Tổng giá trị khai báo</span><span>{info.declaredValue}</span></p>
           <p className={styles.total}><strong>Tổng phí vận chuyển</strong><strong>{info.shippingFee}</strong></p>
+          <p><span>Người trả cước</span><span>{info.shippingPayer}</span></p>
+          <p><span>Tiền thu hộ (COD)</span><span>{info.codAmount}</span></p>
+          <p className={styles.total}><strong>Tổng tiền thu người nhận</strong><strong>{info.recipientCollectAmount}</strong></p>
           <small>Giá trị khai báo không cộng vào phí vận chuyển.</small>
         </div>
         {shipment.note && <div className={styles.note}><h3>GHI CHÚ</h3><p>{shipment.note}</p></div>}

@@ -26,12 +26,13 @@ const columns: Column[] = [
 export default function Shippers() {
   return <ResourcePage
     title="Quản lý nhân viên vận chuyển"
-    subtitle="Quản lý tài khoản, khu vực phụ trách và phương tiện của nhân viên vận chuyển"
+    subtitle="Xem, tìm kiếm và chỉnh sửa hồ sơ vận hành, khóa hoặc mở tài khoản nhân viên vận chuyển"
     endpoint="shippers"
     keyField="shipper_id"
     fields={fields}
     columns={columns}
     searchPlaceholder="Tìm theo tên, email, điện thoại hoặc khu vực"
-    allowDelete
+    allowCreate={false}
+    allowDelete={false}
   />
 }

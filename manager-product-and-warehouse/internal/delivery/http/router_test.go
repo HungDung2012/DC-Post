@@ -6,10 +6,96 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"dc-post/manager-product-and-warehouse/internal/delivery/http/handler"
 	"dc-post/manager-product-and-warehouse/internal/dto"
+	"dc-post/manager-product-and-warehouse/internal/usecase"
+	"github.com/golang-jwt/jwt/v5"
 )
+
+func TestWarehouseTransferRoutesRequireAuthentication(t *testing.T) {
+	router := NewRouter("jwt-test-secret", "service-key", handler.NewProductHandler(nil),
+		handler.NewWarehouseHandler(integrationWarehouseService{}), handler.NewShipmentHandler(integrationShipmentService{t: t}))
+	for _, tc := range []struct{ method, path string }{
+		{"POST", "/api/v1/shipments/70/plan-route"},
+		{"POST", "/api/v1/shipments/70/receive-warehouse"},
+		{"POST", "/api/v1/internal/shippers/45/assignments/70/handover-warehouse"},
+		{"GET", "/api/v1/internal/warehouses"},
+	} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s %s: got %d, want 401", tc.method, tc.path, rec.Code)
+		}
+	}
+}
+
+type integrationTransferService struct {
+	integrationShipmentService
+}
+
+func (s integrationTransferService) PlanShipmentRoute(_ context.Context, actor usecase.Actor, id int) (*usecase.Operation, error) {
+	if actor.Role != usecase.RoleStaff || actor.UserID != 8 || id != 70 {
+		s.t.Errorf("plan actor=%+v shipment=%d", actor, id)
+	}
+	return &usecase.Operation{ShipmentID: id}, nil
+}
+
+func (s integrationTransferService) ReceiveShipmentAtWarehouse(_ context.Context, actor usecase.Actor, id int, req dto.WarehouseTransferRequest) (*usecase.Operation, error) {
+	if actor.Role != usecase.RoleStaff || actor.UserID != 8 || id != 70 ||
+		req.WarehouseID != 2 || req.RequestKey != "receive-1" || req.Note != "Đã nhận" {
+		s.t.Errorf("receive actor=%+v shipment=%d request=%+v", actor, id, req)
+	}
+	return &usecase.Operation{ShipmentID: id, CurrentWarehouseID: &req.WarehouseID}, nil
+}
+
+func (s integrationTransferService) HandoverAssignmentToWarehouse(_ context.Context, shipper, id int, req dto.WarehouseTransferRequest) (*usecase.Operation, error) {
+	if shipper != 45 || id != 70 || req.WarehouseID != 0 || req.RequestKey != "handover-1" {
+		s.t.Errorf("handover shipper=%d shipment=%d request=%+v", shipper, id, req)
+	}
+	return &usecase.Operation{ShipmentID: id}, nil
+}
+
+func (s integrationTransferService) ListTransferWarehouses(context.Context) ([]dto.WarehouseSummary, error) {
+	return []dto.WarehouseSummary{{WarehouseID: 2, WarehouseName: "Kho trung chuyển"}}, nil
+}
+
+func TestWarehouseTransferRoutesBindAuthenticatedCommands(t *testing.T) {
+	const secret, key = "jwt-test-secret", "service-key"
+	router := NewRouter(secret, key, handler.NewProductHandler(nil), handler.NewWarehouseHandler(integrationWarehouseService{}),
+		handler.NewShipmentHandler(integrationTransferService{integrationShipmentService{t: t}}))
+	token := func(role string) string {
+		t.Helper()
+		signed, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+			"user_id": 8, "email": "test@example.test", "role": role, "exp": time.Now().Add(time.Hour).Unix(),
+		}).SignedString([]byte(secret))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return signed
+	}
+	staff, customer := token("WarehouseStaff"), token("CUSTOMER")
+	for _, tc := range []struct {
+		method, path, bearer, apiKey, body, want string
+		status                                   int
+	}{
+		{"POST", "/shipments/70/plan-route", staff, "", "", `"shipment_id":70`, 200},
+		{"POST", "/shipments/70/receive-warehouse", staff, "", `{"warehouse_id":2,"request_key":"receive-1","note":"Đã nhận"}`, `"current_warehouse_id":2`, 200},
+		{"POST", "/shipments/70/receive-warehouse", customer, "", "", "", 403},
+		{"POST", "/internal/shippers/45/assignments/70/handover-warehouse", "", key, `{"request_key":"handover-1"}`, `"shipment_id":70`, 200},
+		{"GET", "/internal/warehouses", "", key, "", "Kho trung chuyển", 200},
+	} {
+		req := httptest.NewRequest(tc.method, "/api/v1"+tc.path, strings.NewReader(tc.body))
+		req.Header.Set("Authorization", "Bearer "+tc.bearer)
+		req.Header.Set("X-API-Key", tc.apiKey)
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != tc.status || !strings.Contains(rec.Body.String(), tc.want) {
+			t.Errorf("%s %s: %d %s", tc.method, tc.path, rec.Code, rec.Body)
+		}
+	}
+}
 
 type integrationWarehouseService struct{ handler.WarehouseService }
 
@@ -85,6 +171,10 @@ func TestCustomerIntegrationRoutes(t *testing.T) {
 		{"GET", "/internal/customers/9000000000/shipments/summary?from=2026-12-04T07:00:00%2B07:00&before=2026-12-05T00:00:00Z", "", 200, `"failed":2`},
 		{"GET", "/internal/customers/0/shipments/summary", "", 400, `"code":"ERR_INVALID_REQUEST"`},
 		{"GET", "/shipments/tracking/CP-42", "", 401, `"code":"ERR_UNAUTHORIZED"`},
+		{"POST", "/customer-parcels/CP-42/auto-assign", "", 401, `"code":"ERR_UNAUTHORIZED"`},
+		{"PUT", "/customer-parcels/CP-42/shipper", "", 401, `"code":"ERR_UNAUTHORIZED"`},
+		{"POST", "/internal/shippers/bad/offers/42/accept", "", 400, `"code":"ERR_INVALID_REQUEST"`},
+		{"POST", "/internal/shippers/7/offers/42/decline", `{"reason":5}`, 400, `"code":"ERR_INVALID_REQUEST"`},
 	} {
 		t.Run(test.method+" "+test.path, func(t *testing.T) {
 			request := func(apiKey string, wantCode int, wantBody string) {

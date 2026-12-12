@@ -19,9 +19,11 @@ import (
 var ErrUnavailable = apperror.New(503, "ERR_OWNER_UNAVAILABLE", "Owner service unavailable", nil)
 
 type Contact struct {
-	Name    string `json:"name"`
-	Phone   string `json:"phone"`
-	Address string `json:"address"`
+	Name    string   `json:"name"`
+	Phone   string   `json:"phone"`
+	Address string   `json:"address"`
+	Lat     *float64 `json:"latitude"`
+	Lng     *float64 `json:"longitude"`
 }
 type Snapshot struct {
 	TrackingCode       string    `json:"trackingCode"`
@@ -66,6 +68,15 @@ type Staff struct {
 	Active   bool     `json:"active"`
 	Roles    []string `json:"roles"`
 	FullName string   `json:"full_name"`
+}
+type ShipperCandidate struct {
+	UserID       int      `json:"user_id"`
+	FullName     string   `json:"full_name"`
+	Area         string   `json:"area"`
+	VehiclePlate string   `json:"vehicle_plate"`
+	Lat          *float64 `json:"latitude"`
+	Lng          *float64 `json:"longitude"`
+	GPSActive    bool     `json:"gps_active"`
 }
 type Client struct {
 	base, key string
@@ -172,4 +183,22 @@ func (c *StaffClient) Get(ctx context.Context, id int) (Staff, error) {
 		return Staff{}, ErrUnavailable
 	}
 	return s, err
+}
+
+func (c *StaffClient) ListShipperCandidates(ctx context.Context) ([]ShipperCandidate, error) {
+	var payload struct {
+		Data []ShipperCandidate `json:"data"`
+	}
+	if err := c.request(ctx, http.MethodGet, "/internal/shippers/candidates", nil, &payload); err != nil {
+		return nil, ErrUnavailable
+	}
+	if payload.Data == nil {
+		return nil, ErrUnavailable
+	}
+	for _, candidate := range payload.Data {
+		if candidate.UserID <= 0 || candidate.UserID > 2147483647 {
+			return nil, ErrUnavailable
+		}
+	}
+	return payload.Data, nil
 }

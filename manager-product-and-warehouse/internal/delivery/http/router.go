@@ -35,8 +35,12 @@ func NewRouter(secret, internalAPIKey string, products *handler.ProductHandler, 
 	internal.GET("/customers/:customer_id/shipments/summary", shipments.GetCustomerShipmentSummary)
 
 	internal.GET("/shippers/:staff_id/assignments", shipments.ListAssignments)
+	internal.GET("/warehouses", shipments.ListTransferWarehouses)
+	internal.POST("/shippers/:staff_id/assignments/:shipment_id/handover-warehouse", shipments.HandoverAssignmentToWarehouse)
 	internal.PATCH("/shippers/:staff_id/assignments/:shipment_id/status", shipments.UpdateAssignmentStatus)
 	internal.GET("/shippers/:staff_id/references", shipments.GetShipperReferences)
+	internal.POST("/shippers/:staff_id/offers/:shipment_id/accept", shipments.AcceptShipperOffer)
+	internal.POST("/shippers/:staff_id/offers/:shipment_id/decline", shipments.DeclineShipperOffer)
 
 	api := router.Group("/api/v1", middleware.JWTAuth(secret))
 	allRoles := middleware.RequireRoles(usecase.RoleStaff, usecase.RoleAdmin)
@@ -61,7 +65,11 @@ func NewRouter(secret, internalAPIKey string, products *handler.ProductHandler, 
 
 	api.GET("/customer-parcels", staffOrAdmin, shipments.ListCustomerParcels)
 	api.GET("/customer-parcels/:tracking_code", staffOrAdmin, shipments.GetCustomerParcel)
+	api.POST("/customer-parcels/:tracking_code/auto-assign", staffOrAdmin, shipments.AutoAssignCustomerParcel)
+	api.PUT("/customer-parcels/:tracking_code/shipper", staffOrAdmin, shipments.ManualAssignCustomerParcel)
 	api.POST("/shipments/:shipment_id/tracking-events", staffOrAdmin, shipments.ScanTrackingEvent)
+	api.POST("/shipments/:shipment_id/plan-route", staffOrAdmin, shipments.PlanShipmentRoute)
+	api.POST("/shipments/:shipment_id/receive-warehouse", staffOrAdmin, shipments.ReceiveShipmentAtWarehouse)
 	api.GET("/shipments/tracking/:tracking_code", staffOrAdmin, shipments.GetShipmentByTrackingCode)
 
 	return router

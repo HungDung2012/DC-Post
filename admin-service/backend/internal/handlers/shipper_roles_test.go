@@ -139,6 +139,13 @@ func TestShipperStatusUpdatesStillAllowSelfActiveAndOtherInactive(t *testing.T) 
 		status string
 	}{{7, "active"}, {99, "inactive"}} {
 		conn := setupRoleHandlerDB(t, true, false, false)
+		if err := db().Callback().Query().After("gorm:query").Register("test:other_active_admin", func(tx *gorm.DB) {
+			if count, ok := tx.Statement.Dest.(*int64); ok {
+				*count = 1
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
 		response := callShipperHandler(UpdateShipperStatus, test.actor, `{"status":"`+test.status+`"}`)
 		if response.Code != 200 || len(conn.writes) != 1 || conn.writes[0].args[0] != test.status {
 			t.Fatalf("allowed update actor=%d status=%s: %d %s writes=%+v", test.actor, test.status, response.Code, response.Body, conn.writes)

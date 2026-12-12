@@ -17,6 +17,7 @@ import (
 
 type testSocket struct {
 	writes  chan LocationEvent
+	stopped chan map[string]any
 	ready   chan struct{}
 	onReady func()
 	blocked chan struct{}
@@ -25,7 +26,7 @@ type testSocket struct {
 }
 
 func socketForTest() *testSocket {
-	return &testSocket{writes: make(chan LocationEvent, 20), ready: make(chan struct{}, 1), closed: make(chan struct{})}
+	return &testSocket{writes: make(chan LocationEvent, 20), stopped: make(chan map[string]any, 1), ready: make(chan struct{}, 1), closed: make(chan struct{})}
 }
 func (s *testSocket) WriteJSON(v any) error {
 	if s.blocked != nil {
@@ -38,6 +39,8 @@ func (s *testSocket) WriteJSON(v any) error {
 	switch message := v.(type) {
 	case LocationEvent:
 		s.writes <- message
+	case map[string]any:
+		s.stopped <- message
 	case map[string]string:
 		if message["event"] != "tracking.ready" {
 			return errors.New("unexpected socket control message")
@@ -141,6 +144,67 @@ func TestHubRejectsOutOfOrderEvent(t *testing.T) {
 	case event := <-s.writes:
 		t.Fatalf("received stale/duplicate event: %v", event.RecordedAt)
 	case <-time.After(30 * time.Millisecond):
+	}
+}
+
+func TestHubStopRemovesLatestAndRejectsDelayedEvents(t *testing.T) {
+	h := NewHub()
+	defer h.Close()
+	socket := socketForTest()
+	h.add(socket, 1, nil, hubOptions{queueSize: 10, checkInterval: time.Hour, ttl: time.Hour})
+	beforeStop := gps(time.Now().Add(-time.Minute))
+	h.Broadcast(beforeStop)
+	stopper, ok := any(h).(interface{ BroadcastStopped(uint) })
+	if !ok {
+		t.Fatal("hub cannot broadcast a sharing stop")
+	}
+	stopper.BroadcastStopped(7)
+	select {
+	case event := <-socket.stopped:
+		if event["event"] != "shipper.location.stopped" || event["shipper_user_id"] != uint(7) {
+			t.Fatalf("unexpected stop message: %v", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("client did not receive the stop event")
+	}
+	h.mu.Lock()
+	_, present := h.latest[7]
+	h.mu.Unlock()
+	if present {
+		t.Fatal("hub retained the stopped location")
+	}
+	h.Broadcast(gps(beforeStop.ReceivedAt.Add(time.Second)))
+	afterStop := gps(time.Now().Add(time.Second))
+	h.Broadcast(afterStop)
+	<-socket.writes
+	select {
+	case event := <-socket.writes:
+		if !event.ReceivedAt.Equal(afterStop.ReceivedAt) {
+			t.Fatalf("delayed event restored a stopped location: %+v", event)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("fresh update did not resume sharing")
+	}
+}
+
+func TestDelayedStopDoesNotRemoveAResumedLocation(t *testing.T) {
+	h := NewHub()
+	defer h.Close()
+	socket := socketForTest()
+	h.add(socket, 1, nil, hubOptions{queueSize: 10, checkInterval: time.Hour, ttl: time.Hour})
+	stoppedAt := time.Now().Add(-time.Second)
+	resumed := gps(stoppedAt.Add(time.Millisecond))
+	h.Broadcast(resumed)
+	stopper, ok := any(h).(interface{ BroadcastStoppedAt(uint, time.Time) })
+	if !ok {
+		t.Fatal("stop events need their persisted timestamp to preserve a newer location")
+	}
+	stopper.BroadcastStoppedAt(resumed.UserID, stoppedAt)
+	h.mu.Lock()
+	_, present := h.latest[resumed.UserID]
+	h.mu.Unlock()
+	if !present {
+		t.Fatal("older stop removed a resumed location")
 	}
 }
 
@@ -374,8 +438,13 @@ func TestLocationUpsertGuardsDatabaseOrdering(t *testing.T) {
 	if _, err := (databaseStore{db: db}).Save(ctx, gps(time.Now())); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(statement, `ON CONFLICT ("user_id") DO UPDATE SET`) || !strings.Contains(statement, `WHERE EXCLUDED.recorded_at > shipper_locations.recorded_at`) {
+	if !strings.Contains(statement, `ON CONFLICT ("user_id") DO UPDATE SET`) || !strings.Contains(statement, `shipper_locations.stopped_at IS NULL AND EXCLUDED.recorded_at > shipper_locations.recorded_at`) {
 		t.Fatalf("upsert can overwrite newer GPS data: %s", statement)
+	}
+	for _, part := range []string{`"is_sharing"="excluded"."is_sharing"`, `"stopped_at"="excluded"."stopped_at"`, `OR EXCLUDED.received_at > shipper_locations.stopped_at`} {
+		if !strings.Contains(statement, part) {
+			t.Fatalf("upsert does not protect and resume sharing (%s): %s", part, statement)
+		}
 	}
 }
 

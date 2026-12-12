@@ -13,11 +13,19 @@ public record ShipmentListResponse(List<Summary> items, int page, int size, long
     public record Capabilities(boolean paymentMethodFilter, boolean paymentStatusFilter, boolean shippingStatusFilter) {}
     public record Summary(Long shipmentId, String trackingCode, String recipientName, String recipientPhone,
             BigDecimal shippingFee, PaymentMethod paymentMethod, PickupMethod pickupMethod,
-            SyncStatus syncStatus, CancellationStatus cancellationStatus, Instant createdAt) {
+            SyncStatus syncStatus, CancellationStatus cancellationStatus, Instant createdAt,
+            ShippingPayer shippingPayer, BigDecimal codAmount, BigDecimal recipientCollectAmount) {
+        public Summary(Long shipmentId, String trackingCode, String recipientName, String recipientPhone,
+                BigDecimal shippingFee, PaymentMethod paymentMethod, PickupMethod pickupMethod,
+                SyncStatus syncStatus, CancellationStatus cancellationStatus, Instant createdAt) {
+            this(shipmentId, trackingCode, recipientName, recipientPhone, shippingFee, paymentMethod, pickupMethod,
+                    syncStatus, cancellationStatus, createdAt, ShippingPayer.SENDER, BigDecimal.ZERO, BigDecimal.ZERO);
+        }
         public static Summary from(Shipment shipment) {
             return new Summary(shipment.getId(), shipment.getTrackingCode(), shipment.getRecipientName(),
                     shipment.getRecipientPhone(), shipment.getShippingFee(), shipment.getPaymentMethod(),
-                    shipment.getPickupMethod(), shipment.getSyncStatus(), shipment.getCancellationStatus(), shipment.getCreatedAt());
+                    shipment.getPickupMethod(), shipment.getSyncStatus(), shipment.getCancellationStatus(), shipment.getCreatedAt(),
+                    shipment.getShippingPayer(), shipment.getCodAmount(), shipment.getRecipientCollectAmount());
         }
     }
 }

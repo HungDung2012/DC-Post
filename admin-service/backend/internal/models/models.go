@@ -41,15 +41,17 @@ type Shipper struct {
 // ShipperLocation stores only the latest GPS position for each shipper.
 // Historical delivery events remain in shipment_tracking_events.
 type ShipperLocation struct {
-	LocationID uint      `gorm:"primaryKey;column:location_id" json:"location_id"`
-	UserID     uint      `gorm:"uniqueIndex;not null;column:user_id" json:"user_id"`
-	Latitude   float64   `gorm:"type:double precision;not null" json:"latitude"`
-	Longitude  float64   `gorm:"type:double precision;not null" json:"longitude"`
-	AccuracyM  *float64  `gorm:"type:double precision" json:"accuracy_m,omitempty"`
-	SpeedMPS   *float64  `gorm:"type:double precision" json:"speed_mps,omitempty"`
-	HeadingDeg *float64  `gorm:"type:double precision" json:"heading_deg,omitempty"`
-	RecordedAt time.Time `gorm:"not null;index" json:"recorded_at"`
-	ReceivedAt time.Time `gorm:"not null;index" json:"received_at"`
+	LocationID uint       `gorm:"primaryKey;column:location_id" json:"location_id"`
+	UserID     uint       `gorm:"uniqueIndex;not null;column:user_id" json:"user_id"`
+	Latitude   float64    `gorm:"type:double precision;not null" json:"latitude"`
+	Longitude  float64    `gorm:"type:double precision;not null" json:"longitude"`
+	AccuracyM  *float64   `gorm:"type:double precision" json:"accuracy_m,omitempty"`
+	SpeedMPS   *float64   `gorm:"type:double precision" json:"speed_mps,omitempty"`
+	HeadingDeg *float64   `gorm:"type:double precision" json:"heading_deg,omitempty"`
+	RecordedAt time.Time  `gorm:"not null;index" json:"recorded_at"`
+	ReceivedAt time.Time  `gorm:"not null;index" json:"received_at"`
+	IsSharing  bool       `gorm:"not null;default:true;index" json:"is_sharing"`
+	StoppedAt  *time.Time `json:"stopped_at,omitempty"`
 }
 
 func (ShipperLocation) TableName() string { return "shipper_locations" }

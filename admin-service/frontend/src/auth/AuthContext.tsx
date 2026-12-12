@@ -19,7 +19,7 @@ type AuthContextValue = {
   user: CurrentUser | null
   loading: boolean
   login: (email: string, password: string) => Promise<CurrentUser>
-  logout: () => void
+  logout: () => Promise<void>
   refreshUser: () => Promise<CurrentUser>
   hasRole: (name: SystemRole) => boolean
   isAdmin: boolean
@@ -72,7 +72,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return currentUser
   }
 
-  const logout = () => {
+  const logout = async () => {
+    await api.post('/auth/logout').catch(() => {})
     clearSession()
     setUser(null)
     window.location.href = '/login'

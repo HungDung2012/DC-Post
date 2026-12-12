@@ -57,6 +57,7 @@ export default function App() {
           <Route path="products" element={<ProductsPage />} />
           <Route path="inventory" element={<InventoryPage />} />
           <Route path="parcels" element={<ParcelsPage />} />
+          <Route path="parcel-assignment" element={<ParcelAssignment />} />
           <Route path="profile" element={<Profile />} />
         </Route>
       </Route>

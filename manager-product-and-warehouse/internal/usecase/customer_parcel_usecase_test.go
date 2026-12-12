@@ -214,13 +214,25 @@ func TestCustomerParcelCancellationPersistsOutcome(t *testing.T) {
 	for _, test := range []struct {
 		current int
 		want    string
+		reason  string
 	}{
-		{1, "CONFIRMED"}, {2, "REJECTED"}, {3, "REJECTED"}, {4, "REJECTED"}, {5, "REJECTED"}, {6, "REJECTED"}, {7, "REJECTED"},
+		{1, "CONFIRMED", ""},
+		{2, "CONFIRMED", ""},
+		{3, "REJECTED", "SHIPMENT_NOT_CANCELLABLE"},
+		{4, "REJECTED", "SHIPMENT_NOT_CANCELLABLE"},
+		{5, "REJECTED", "SHIPMENT_NOT_CANCELLABLE"},
+		{6, "CONFIRMED", ""},
+		{7, "REJECTED", "SHIPMENT_NOT_CANCELLABLE"},
 	} {
 		t.Run(uc01ShipmentCodes[test.current], func(t *testing.T) {
 			_, _, _, _, tx := setupUC01()
 			store := &parcelStore{}
-			store.shipment = domain.Shipment{ID: 70, TrackingCode: "CP-42", SourceType: "CUSTOMER_PARCEL", StatusID: test.current}
+			pendingWH := 5
+			nextWH := 6
+			store.shipment = domain.Shipment{
+				ID: 70, TrackingCode: "CP-42", SourceType: "CUSTOMER_PARCEL", StatusID: test.current,
+				PendingReceiveWarehouseID: &pendingWH, NextWarehouseID: &nextWH,
+			}
 			uc := NewShipmentUsecase(store, nil, tx)
 			attachOwners(t, uc)
 			ctx := t.Context()
@@ -230,7 +242,7 @@ func TestCustomerParcelCancellationPersistsOutcome(t *testing.T) {
 			}
 			for range 2 {
 				got, err := uc.CancelCustomerParcel(ctx, "CP-42", "cancel-1", dto.CustomerParcelCancelReq{Reason: "Customer request"})
-				if err != nil || got.Status != test.want {
+				if err != nil || got.Status != test.want || got.Reason != test.reason {
 					t.Fatalf("cancellation: %+v, %v, want %s", got, err, test.want)
 				}
 			}
@@ -238,14 +250,14 @@ func TestCustomerParcelCancellationPersistsOutcome(t *testing.T) {
 				t.Fatal("cancellation must lock the shipment and store one idempotency outcome")
 			}
 			if test.want == "CONFIRMED" {
-				if store.shipment.StatusID != 7 || len(store.events) != 1 || store.events[0].StatusID != 7 || store.events[0].ScannedBy != 0 {
-					t.Fatalf("cancelled status or event missing: %+v, %+v", store.shipment, store.events)
+				if store.shipment.StatusID != 7 || store.shipment.PendingReceiveWarehouseID != nil || store.shipment.NextWarehouseID != nil || len(store.events) != 1 || store.events[0].StatusID != 7 || store.events[0].ScannedBy != 0 {
+					t.Fatalf("cancelled status, transfer markers, or event invalid: %+v, %+v", store.shipment, store.events)
 				}
 			} else if store.shipment.StatusID != test.current || len(store.events) != 0 {
 				t.Fatal("rejected cancellation changed shipment or events")
 			}
 			got, err := uc.LookupCancellation(ctx, "CP-42", "cancel-1")
-			if err != nil || got.Status != test.want {
+			if err != nil || got.Status != test.want || got.Reason != test.reason {
 				t.Fatalf("stored outcome: %+v, %v", got, err)
 			}
 		})

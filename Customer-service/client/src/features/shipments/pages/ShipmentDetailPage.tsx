@@ -22,14 +22,16 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AsyncState } from "@/components/shared/AsyncState";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { LocationOverviewMap } from "@/components/shared/LocationPickerMap";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { startVnpay } from "@/features/payments/api";
 import type { PaymentPage } from "@/features/payments/api";
 import { http } from "@/lib/http";
+import { getDropOffWarehouses } from "@/features/tracking/api";
 import { money, dateTime, errorMessage, safeId } from "@/lib/format";
 import { getShipment } from "../api";
 import { declaredTotal } from "../schemas";
-import { shipmentRefreshInterval } from "../workflow";
+import { canCancelShipment, recipientCollectTotal, shipmentRefreshInterval, shippingPayerLabel } from "../workflow";
 import { ShipmentReceipt } from "../ShipmentReceipt";
 import { ShipmentGpsCard } from "../components/ShipmentGpsCard";
 import {
@@ -74,6 +76,15 @@ export function ShipmentDetailPage() {
     refetchIntervalInBackground: false,
     retry: false,
   });
+  const dropOffWarehouseId = detail.data?.shipment.dropOffWarehouseId;
+  const dropOffs = useQuery({
+    queryKey: ["drop-off-warehouses"],
+    queryFn: ({ signal }) => getDropOffWarehouses(signal),
+    enabled: detail.data?.shipment.pickupMethod === "DROP_OFF" && dropOffWarehouseId != null,
+    staleTime: 60000,
+    retry: false,
+  });
+  const dropOff = dropOffs.data?.items.find(item => item.warehouseId === dropOffWarehouseId);
   const paymentFilters = { shipmentId: id, page: paymentPage, size: 10 };
   const payments = useQuery({
     queryKey: ["payments", account?.id, paymentFilters],
@@ -247,6 +258,8 @@ export function ShipmentDetailPage() {
   const data = detail.data;
   const shipment = data?.shipment;
   const tracking = data?.tracking;
+  const cancelAllowed = shipment !== undefined && canCancelShipment(shipment.cancellationStatus, tracking?.sourceStatus);
+  const cancellationBlocked = shipment?.cancellationStatus === "NONE" && !cancelAllowed;
   const hasPaid = Boolean(paid.data?.totalElements);
   const noBlockers = [paid, pending, unknown].every(
     (query) =>
@@ -259,6 +272,7 @@ export function ShipmentDetailPage() {
     shipment &&
     safeId(shipment.shipmentId) &&
     shipment.shipmentId === id &&
+    shipment.shippingPayer !== "RECIPIENT" &&
     shipment.paymentMethod === "VNPAY" &&
     shipment.syncStatus === "WAITING_PAYMENT" &&
     ["NONE", "REJECTED"].includes(shipment.cancellationStatus) &&
@@ -327,7 +341,7 @@ export function ShipmentDetailPage() {
                   </span>
                 </div>
               </div>
-              {shipment.cancellationStatus === "NONE" && (
+              {cancelAllowed && (
                 <Button
                   variant="outline"
                   className={styles.cancelButton}
@@ -338,6 +352,9 @@ export function ShipmentDetailPage() {
                 </Button>
               )}
             </div>
+            {cancellationBlocked && (
+              <p className={styles.notice}>Đơn hàng đang được giao cho người nhận hoặc đã hoàn tất nên không thể hủy.</p>
+            )}
             <div>
               <Button type="button" variant="outline" aria-expanded={receiptOpen} onClick={() => setReceiptOpen((value) => !value)}>
                 <FileText /> {receiptOpen ? "Ẩn phiếu gửi hàng" : "Xem phiếu gửi hàng"}
@@ -355,7 +372,7 @@ export function ShipmentDetailPage() {
                 }
                 note={
                   tracking.availability === "NOT_READY"
-                    ? "Chưa có dữ liệu vận chuyển; vận đơn đang chờ đồng bộ."
+                    ? "Thông tin vận chuyển sẽ hiển thị sau khi vận đơn được tiếp nhận."
                     : tracking.availability === "UNAVAILABLE"
                       ? "Dịch vụ theo dõi tạm thời chưa khả dụng."
                       : `Cập nhật ${dateTime(tracking.updatedAt)}`
@@ -375,16 +392,17 @@ export function ShipmentDetailPage() {
               />
               <StatusCard
                 icon={<Package />}
-                label="Đồng bộ vận đơn"
+                label="Tiếp nhận vận đơn"
                 value={shipment.syncStatus}
+                shipmentSync
                 note={
                   hasPaid && shipment.cancellationStatus === "CONFIRMED"
                     ? "Đã thanh toán; vận đơn đã hủy. Hoàn tiền được theo dõi riêng."
                     : hasPaid && shipment.syncStatus !== "SYNCED"
                       ? shipment.syncStatus === "BLOCKED"
-                        ? "Đã thanh toán; chưa thể đồng bộ vận đơn. Không cần thanh toán lại."
-                        : "Đã thanh toán, đang xử lý đồng bộ vận đơn."
-                      : "Trạng thái đồng bộ độc lập với trạng thái vận chuyển."
+                        ? "Đã thanh toán. Vận đơn cần được hỗ trợ để tiếp nhận."
+                        : "Đã thanh toán. Vận đơn đang chờ tiếp nhận."
+                      : undefined
                 }
               />
             </div>
@@ -404,9 +422,9 @@ export function ShipmentDetailPage() {
                       <Row
                         label="Bưu cục gửi"
                         value={
-                          shipment.dropOffWarehouseId
+                          dropOff?.name ?? (shipment.dropOffWarehouseId
                             ? `ID ${shipment.dropOffWarehouseId} · Chưa có tên bưu cục`
-                            : "Chưa có dữ liệu"
+                            : "Chưa có dữ liệu")
                         }
                       />
                     )}
@@ -424,6 +442,11 @@ export function ShipmentDetailPage() {
                     contact={shipment.recipient}
                   />
                 </div>
+                <LocationOverviewMap label="Bản đồ điểm gửi và nhận" pins={[
+                  { label: "Người gửi", latitude: shipment.sender.latitude, longitude: shipment.sender.longitude, color: "blue" },
+                  ...(dropOff ? [{ label: dropOff.name, latitude: dropOff.latitude, longitude: dropOff.longitude, color: "orange" as const }] : []),
+                  { label: "Người nhận", latitude: shipment.recipient.latitude, longitude: shipment.recipient.longitude, color: "green" },
+                ]} />
                 <Section title="Hàng hóa trong kiện" icon={<Package />}>
                   <div className={styles.tableWrap}>
                     <table className={styles.goodsTable}>
@@ -525,7 +548,7 @@ export function ShipmentDetailPage() {
                       </strong>
                       <span>
                         {tracking.availability === "NOT_READY"
-                          ? "Thông tin theo dõi xuất hiện sau khi vận đơn được đồng bộ."
+                          ? "Thông tin theo dõi sẽ hiển thị khi vận đơn được tiếp nhận."
                           : "Dữ liệu vận đơn vẫn được giữ. Hãy làm mới để kiểm tra lại."}
                       </span>
                     </div>
@@ -580,6 +603,13 @@ export function ShipmentDetailPage() {
                     <strong>{money(shipment.shippingFee)}</strong>
                   </div>
                   <div className={styles.detailGrid}>
+                    <Row label="Người trả cước" value={shippingPayerLabel(shipment.shippingPayer)} />
+                    <Row label="Tiền thu hộ (COD)" value={money(shipment.codAmount ?? 0)} />
+                    <Row
+                      label="Tổng tiền thu người nhận"
+                      value={money(shipment.recipientCollectAmount ??
+                        recipientCollectTotal(shipment.shippingFee, shipment.shippingPayer, shipment.codAmount))}
+                    />
                     <Row
                       label="Phương thức"
                       value={<StatusBadge value={shipment.paymentMethod} />}
@@ -711,8 +741,7 @@ export function ShipmentDetailPage() {
                   <div className={styles.stateBox}>
                     <strong>Chưa có dữ liệu kết quả giao hàng</strong>
                     <span>
-                      Không suy ra kết quả từ trạng thái đồng bộ hoặc thanh
-                      toán.
+                      Kết quả sẽ hiển thị khi nhân viên giao hàng cập nhật.
                     </span>
                   </div>
                 </Section>
@@ -722,7 +751,7 @@ export function ShipmentDetailPage() {
               shipmentId={shipment.shipmentId}
               trackingCode={shipment.trackingCode}
               status={shipment.cancellationStatus}
-              open={cancelOpen}
+              open={cancelOpen && !cancellationBlocked}
               onRequested={() => {
                 started.current = Date.now();
               }}
@@ -776,6 +805,7 @@ function ContactCard({ label, contact }: { label: string; contact: Contact }) {
         <MapPin />
         {contact.address}
       </div>
+      {contact.addressNote && <Row label="Ghi chú địa chỉ chi tiết" value={contact.addressNote} />}
     </Section>
   );
 }
@@ -784,11 +814,13 @@ function StatusCard({
   label,
   value,
   note,
+  shipmentSync,
 }: {
   icon: ReactNode;
   label: string;
   value: string | null;
-  note: string;
+  note?: string;
+  shipmentSync?: boolean;
 }) {
   return (
     <article className={styles.statusCard}>
@@ -796,12 +828,12 @@ function StatusCard({
       <div>
         <span>{label}</span>
         {value ? (
-          <StatusBadge value={value} />
+          <StatusBadge value={value} shipmentSync={shipmentSync} />
         ) : (
           <span>Chưa có dữ liệu</span>
         )}
       </div>
-      <small>{note}</small>
+      {note && <small>{note}</small>}
     </article>
   );
 }

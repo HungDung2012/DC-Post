@@ -7,17 +7,22 @@ import (
 	"time"
 
 	"dc-post/manager-product-and-warehouse/internal/domain"
+	"dc-post/manager-product-and-warehouse/internal/dto"
 	"dc-post/manager-product-and-warehouse/internal/owner"
 	"dc-post/manager-product-and-warehouse/pkg/apperror"
 )
 
 type Operation struct {
+	dto.ShipmentRouteResponse
 	ShipmentID         int        `json:"shipment_id"`
 	TrackingCode       string     `json:"tracking_code"`
 	StatusID           int        `json:"status_id"`
 	CurrentStatus      string     `json:"current_status"`
 	CurrentWarehouseID *int       `json:"current_warehouse_id"`
 	ShipperID          *int       `json:"shipper_id"`
+	AssignmentStatus   string     `json:"assignment_status"`
+	OfferedShipperID   *int       `json:"offered_shipper_id"`
+	OfferedAt          *time.Time `json:"offered_at"`
 	DeliveredAt        *time.Time `json:"delivered_at"`
 	CreatedAt          time.Time  `json:"created_at"`
 	UpdatedAt          time.Time  `json:"updated_at"`
@@ -32,9 +37,15 @@ type Pagination struct {
 	Total int `json:"total"`
 }
 type ParcelPage struct {
-	Items      []ComposedParcel `json:"items"`
-	Pagination Pagination       `json:"pagination"`
-	Summary    map[string]int   `json:"summary,omitzero"`
+	Items         []ComposedParcel     `json:"items"`
+	Pagination    Pagination           `json:"pagination"`
+	Summary       map[string]int       `json:"summary,omitzero"`
+	PendingOffers []PendingParcelOffer `json:"pending_offers,omitzero"`
+}
+type PendingParcelOffer struct {
+	ComposedParcel
+	OfferID   int       `json:"offer_id"`
+	OfferedAt time.Time `json:"offered_at"`
 }
 type AssignmentStatusRequest struct {
 	Status     string `json:"status"`
@@ -42,8 +53,12 @@ type AssignmentStatusRequest struct {
 	RequestKey string `json:"request_key"`
 }
 type ShipperReferences struct {
-	OpenAssignments int  `json:"open_assignments"`
-	HasHistory      bool `json:"has_history"`
+	OpenAssignments      int   `json:"open_assignments"`
+	HasHistory           bool  `json:"has_history"`
+	WarehouseAssignments int64 `json:"warehouse_assignments"`
+}
+type staffWarehouseCounter interface {
+	CountStaffWarehouses(context.Context, int) (int64, error)
 }
 type operationsStore interface {
 	ListOperations(context.Context, *int) ([]domain.Shipment, error)
@@ -77,7 +92,24 @@ func (uc *ShipmentUsecase) operation(ctx context.Context, s *domain.Shipment) (*
 	if err != nil {
 		return nil, err
 	}
-	return &Operation{ShipmentID: s.ID, TrackingCode: s.TrackingCode, StatusID: s.StatusID, CurrentStatus: status.Code, CurrentWarehouseID: s.CurrentWarehouseID, ShipperID: s.ShipperID, DeliveredAt: s.DeliveredAt, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt}, nil
+	route, err := uc.shipmentRoute(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	assignment := s.AssignmentStatus
+	if assignment == "" {
+		assignment = domain.AssignmentUnassigned
+		if s.ShipperID != nil {
+			assignment = domain.AssignmentAccepted
+		}
+	}
+	return &Operation{
+		ShipmentRouteResponse: route,
+		ShipmentID:            s.ID, TrackingCode: s.TrackingCode, StatusID: s.StatusID, CurrentStatus: status.Code,
+		CurrentWarehouseID: s.CurrentWarehouseID, ShipperID: s.ShipperID, AssignmentStatus: assignment,
+		OfferedShipperID: s.OfferedShipperID, OfferedAt: s.OfferedAt, DeliveredAt: s.DeliveredAt,
+		CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
+	}, nil
 }
 func (uc *ShipmentUsecase) compose(ctx context.Context, p owner.Parcel) (ComposedParcel, error) {
 	result := ComposedParcel{Customer: p}
@@ -117,6 +149,53 @@ func (uc *ShipmentUsecase) ListCustomerParcels(ctx context.Context, actor Actor,
 	}
 	return result, nil
 }
+
+func (uc *ShipmentUsecase) ListCustomerParcelsFiltered(ctx context.Context, actor Actor, page, limit int, q, status, assignment string) (ParcelPage, error) {
+	result := ParcelPage{Items: []ComposedParcel{}, Pagination: Pagination{Page: page, Limit: limit}}
+	if err := requireWarehouseRole(actor); err != nil {
+		return result, err
+	}
+	switch assignment {
+	case "", domain.AssignmentUnassigned, domain.AssignmentPending, domain.AssignmentManual, domain.AssignmentAccepted:
+	default:
+		return result, apperror.ErrInvalidRequest
+	}
+	if !validPage(page, limit) || (status != "" && status != "UNREGISTERED" && !validStatus(status)) {
+		return result, apperror.ErrInvalidRequest
+	}
+	if uc.customer == nil {
+		return result, owner.ErrUnavailable
+	}
+	// Canonical search and ordering belong to Customer. Apply the operation
+	// filter before paginating the matches returned to the portal.
+	const batchSize = 100
+	for index := 0; ; index++ {
+		batch, err := uc.customer.List(ctx, index, batchSize, q, nil)
+		if err != nil {
+			return ParcelPage{}, err
+		}
+		for _, parcel := range batch.Items {
+			item, err := uc.compose(ctx, parcel)
+			if err != nil {
+				return ParcelPage{}, err
+			}
+			operationStatus, assignmentStatus := "UNREGISTERED", ""
+			if item.Operation != nil {
+				operationStatus, assignmentStatus = item.Operation.CurrentStatus, item.Operation.AssignmentStatus
+			}
+			if (status != "" && operationStatus != status) || (assignment != "" && assignmentStatus != assignment) {
+				continue
+			}
+			if result.Pagination.Total/limit == page-1 {
+				result.Items = append(result.Items, item)
+			}
+			result.Pagination.Total++
+		}
+		if len(batch.Items) == 0 || index+1 >= batch.TotalPages {
+			return result, nil
+		}
+	}
+}
 func (uc *ShipmentUsecase) GetCustomerParcel(ctx context.Context, actor Actor, code string) (ComposedParcel, error) {
 	if err := requireWarehouseRole(actor); err != nil {
 		return ComposedParcel{}, err
@@ -155,7 +234,7 @@ func allowedTransition(from, to string) bool {
 	return false
 }
 func (uc *ShipmentUsecase) ListAssignments(ctx context.Context, staffID, page, limit int, q, status string) (ParcelPage, error) {
-	result := ParcelPage{Items: []ComposedParcel{}, Pagination: Pagination{Page: page, Limit: limit}, Summary: map[string]int{}}
+	result := ParcelPage{Items: []ComposedParcel{}, Pagination: Pagination{Page: page, Limit: limit}, Summary: map[string]int{}, PendingOffers: []PendingParcelOffer{}}
 	if !validID(staffID) || !validPage(page, limit) || (status != "" && !validStatus(status)) {
 		return result, apperror.ErrInvalidRequest
 	}
@@ -173,23 +252,18 @@ func (uc *ShipmentUsecase) ListAssignments(ctx context.Context, staffID, page, l
 	if err != nil {
 		return result, err
 	}
-	// Bounded owner batch requests; never persist the returned contact/cargo.
-	owners := map[string]owner.Parcel{}
-	for offset := 0; offset < len(all); offset += 100 {
-		end := offset + 100
-		if end > len(all) {
-			end = len(all)
-		}
-		codes := []string{}
-		for _, s := range all[offset:end] {
-			codes = append(codes, s.TrackingCode)
-		}
-		items, err := uc.customer.Batch(ctx, codes)
+	codes := make([]string, 0, len(all))
+	for _, s := range all {
+		codes = append(codes, s.TrackingCode)
+	}
+	owners, err := uc.assignmentParcels(ctx, codes)
+	if err != nil {
+		return result, err
+	}
+	if offers, ok := uc.shipments.(domain.ShipmentAssignmentRepository); ok {
+		result.PendingOffers, err = uc.pendingParcelOffers(ctx, offers, staffID)
 		if err != nil {
 			return result, err
-		}
-		for _, p := range items {
-			owners[p.Shipment.TrackingCode] = p
 		}
 	}
 	matches := []ComposedParcel{}
@@ -226,6 +300,60 @@ func (uc *ShipmentUsecase) ListAssignments(ctx context.Context, staffID, page, l
 	}
 	return result, nil
 }
+
+func (uc *ShipmentUsecase) assignmentParcels(ctx context.Context, codes []string) (map[string]owner.Parcel, error) {
+	owners := make(map[string]owner.Parcel, len(codes))
+	for offset := 0; offset < len(codes); offset += 100 {
+		items, err := uc.customer.Batch(ctx, codes[offset:min(offset+100, len(codes))])
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range items {
+			owners[p.Shipment.TrackingCode] = p
+		}
+	}
+	return owners, nil
+}
+
+func (uc *ShipmentUsecase) pendingParcelOffers(ctx context.Context, store domain.ShipmentAssignmentRepository, staffID int) ([]PendingParcelOffer, error) {
+	offers, err := store.ListPendingOffersByShipper(ctx, staffID)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]PendingParcelOffer, 0, len(offers))
+	codes := make([]string, 0, len(offers))
+	for _, offer := range offers {
+		shipment, err := uc.shipments.GetByID(ctx, offer.ShipmentID)
+		if err != nil {
+			return nil, err
+		}
+		if shipment.AssignmentStatus != domain.AssignmentPending || shipment.OfferedShipperID == nil ||
+			*shipment.OfferedShipperID != staffID || shipment.OfferedAt == nil || !shipment.OfferedAt.Equal(offer.OfferedAt) {
+			continue
+		}
+		op, err := uc.operation(ctx, shipment)
+		if err != nil {
+			return nil, err
+		}
+		if !terminal(op.CurrentStatus) {
+			codes = append(codes, op.TrackingCode)
+			result = append(result, PendingParcelOffer{ComposedParcel: ComposedParcel{Operation: op}, OfferID: offer.ID, OfferedAt: offer.OfferedAt})
+		}
+	}
+	owners, err := uc.assignmentParcels(ctx, codes)
+	if err != nil {
+		return nil, err
+	}
+	for i := range result {
+		parcel, ok := owners[result[i].Operation.TrackingCode]
+		if !ok {
+			return nil, owner.ErrUnavailable
+		}
+		result[i].Customer = parcel
+	}
+	return result, nil
+}
+
 func (uc *ShipmentUsecase) GetShipperReferences(ctx context.Context, id int) (ShipperReferences, error) {
 	var result ShipperReferences
 	if !validID(id) {
@@ -248,7 +376,20 @@ func (uc *ShipmentUsecase) GetShipperReferences(ctx context.Context, id int) (Sh
 			result.OpenAssignments++
 		}
 	}
+	if offers, ok := uc.shipments.(domain.ShipmentAssignmentRepository); ok {
+		pending, err := offers.ListPendingOffersByShipper(ctx, id)
+		if err != nil {
+			return result, err
+		}
+		result.OpenAssignments += len(pending)
+	}
 	result.HasHistory, err = store.ShipperHasHistory(ctx, id)
+	if err != nil {
+		return result, err
+	}
+	if counter, ok := uc.warehouses.(staffWarehouseCounter); ok {
+		result.WarehouseAssignments, err = counter.CountStaffWarehouses(ctx, id)
+	}
 	return result, err
 }
 func (uc *ShipmentUsecase) UpdateAssignmentStatus(ctx context.Context, staffID, id int, req AssignmentStatusRequest) (*Operation, error) {
@@ -286,7 +427,7 @@ func (uc *ShipmentUsecase) UpdateAssignmentStatus(ctx context.Context, staffID, 
 		if err != nil {
 			return err
 		}
-		if !allowedTransition(current.Code, req.Status) {
+		if !allowedTransition(current.Code, req.Status) || routeBlocksStatus(s, req.Status) {
 			return apperror.ErrInvalidStatusTransition
 		}
 		next, err := uc.shipments.GetStatusByCode(ctx, req.Status)
@@ -298,6 +439,11 @@ func (uc *ShipmentUsecase) UpdateAssignmentStatus(ctx context.Context, staffID, 
 			return err
 		}
 		s.StatusID = next.ID
+		if terminal(req.Status) {
+			if err := uc.closePendingAssignment(ctx, s); err != nil {
+				return err
+			}
+		}
 		if req.Status == "DELIVERED" {
 			s.DeliveredAt = &event.ScannedAt
 		}

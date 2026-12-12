@@ -25,12 +25,24 @@ public class Shipment {
     private String senderPhone;
     @Column(name = "sender_address", nullable = false, length = 500)
     private String senderAddress;
+    @Column(name = "sender_lat", precision = 10, scale = 7)
+    private BigDecimal senderLat;
+    @Column(name = "sender_lng", precision = 10, scale = 7)
+    private BigDecimal senderLng;
+    @Column(name = "sender_address_note", length = 500)
+    private String senderAddressNote;
     @Column(name = "recipient_name", nullable = false, length = 255)
     private String recipientName;
     @Column(name = "recipient_phone", nullable = false, length = 20)
     private String recipientPhone;
     @Column(name = "recipient_address", nullable = false, length = 500)
     private String recipientAddress;
+    @Column(name = "recipient_lat", precision = 10, scale = 7)
+    private BigDecimal recipientLat;
+    @Column(name = "recipient_lng", precision = 10, scale = 7)
+    private BigDecimal recipientLng;
+    @Column(name = "recipient_address_note", length = 500)
+    private String recipientAddressNote;
     @Column(name = "weight", nullable = false, precision = 10, scale = 3)
     private BigDecimal weight;
     @Column(name = "length", nullable = false, precision = 10, scale = 2)
@@ -67,6 +79,12 @@ public class Shipment {
     @JdbcTypeCode(SqlTypes.VARCHAR)
     @Column(name = "payment_method", nullable = false, length = 20)
     private PaymentMethod paymentMethod;
+    @Enumerated(EnumType.STRING)
+    @JdbcTypeCode(SqlTypes.VARCHAR)
+    @Column(name = "shipping_payer", nullable = false, length = 20)
+    private ShippingPayer shippingPayer;
+    @Column(name = "cod_amount", nullable = false, precision = 15, scale = 2)
+    private BigDecimal codAmount;
     @Column(name = "creation_request_scope", nullable = false, length = 160)
     private String creationRequestScope;
     @Column(name = "creation_request_key", nullable = false, length = 128)
@@ -105,24 +123,42 @@ public class Shipment {
 
     protected Shipment() {}
 
-    public record Contact(String name, String phone, String address) {}
+    public record Contact(String name, String phone, String address, BigDecimal latitude, BigDecimal longitude,
+            String addressNote) {
+        public Contact(String name, String phone, String address) {
+            this(name, phone, address, null, null, null);
+        }
+    }
     public record Parcel(BigDecimal weight, BigDecimal length, BigDecimal width, BigDecimal height) {}
     public record Creation(String scope, String key, String hash, String actorSource, int actorId) {}
 
     public Shipment(Long customerId, String trackingCode, Contact sender, Contact recipient, Parcel parcel,
             BigDecimal fee, PickupMethod pickup, CreationChannel channel, PaymentMethod payment,
             Integer warehouseId, Creation creation, String note, Instant now) {
+        this(customerId, trackingCode, sender, recipient, parcel, fee, pickup, channel, payment, warehouseId,
+                creation, note, now, ShippingPayer.SENDER, BigDecimal.ZERO);
+    }
+
+    public Shipment(Long customerId, String trackingCode, Contact sender, Contact recipient, Parcel parcel,
+            BigDecimal fee, PickupMethod pickup, CreationChannel channel, PaymentMethod payment,
+            Integer warehouseId, Creation creation, String note, Instant now, ShippingPayer shippingPayer,
+            BigDecimal codAmount) {
         if (fee == null || fee.signum() < 0 || fee.stripTrailingZeros().scale() > 0)
             throw new IllegalArgumentException("Shipping fee must be a nonnegative whole VND amount");
         this.customerId = customerId;
         this.trackingCode = trackingCode;
         this.senderName = sender.name(); this.senderPhone = sender.phone(); this.senderAddress = sender.address();
+        this.senderLat = sender.latitude(); this.senderLng = sender.longitude(); this.senderAddressNote = sender.addressNote();
         this.recipientName = recipient.name(); this.recipientPhone = recipient.phone(); this.recipientAddress = recipient.address();
+        this.recipientLat = recipient.latitude(); this.recipientLng = recipient.longitude();
+        this.recipientAddressNote = recipient.addressNote();
         this.weight = parcel.weight(); this.length = parcel.length(); this.width = parcel.width(); this.height = parcel.height();
         this.shippingFee = fee;
         this.pickupMethod = pickup;
         this.creationChannel = channel;
         this.paymentMethod = payment;
+        this.shippingPayer = shippingPayer;
+        this.codAmount = codAmount;
         this.dropOffWarehouseId = warehouseId;
         this.createdBy = creation.actorId();
         this.createdBySource = creation.actorSource();
@@ -182,9 +218,15 @@ public class Shipment {
     public String getSenderName() { return senderName; }
     public String getSenderPhone() { return senderPhone; }
     public String getSenderAddress() { return senderAddress; }
+    public BigDecimal getSenderLat() { return senderLat; }
+    public BigDecimal getSenderLng() { return senderLng; }
+    public String getSenderAddressNote() { return senderAddressNote; }
     public String getRecipientName() { return recipientName; }
     public String getRecipientPhone() { return recipientPhone; }
     public String getRecipientAddress() { return recipientAddress; }
+    public BigDecimal getRecipientLat() { return recipientLat; }
+    public BigDecimal getRecipientLng() { return recipientLng; }
+    public String getRecipientAddressNote() { return recipientAddressNote; }
     public BigDecimal getWeight() { return weight; }
     public BigDecimal getLength() { return length; }
     public BigDecimal getWidth() { return width; }
@@ -200,6 +242,11 @@ public class Shipment {
     public Integer getCancelledBy() { return cancelledBy; }
     public Instant getCreatedAt() { return createdAt; }
     public PaymentMethod getPaymentMethod() { return paymentMethod; }
+    public ShippingPayer getShippingPayer() { return shippingPayer; }
+    public BigDecimal getCodAmount() { return codAmount; }
+    public BigDecimal getRecipientCollectAmount() {
+        return (shippingPayer == ShippingPayer.RECIPIENT ? shippingFee : BigDecimal.ZERO).add(codAmount);
+    }
     public String getCreationRequestScope() { return creationRequestScope; }
     public String getCreationRequestKey() { return creationRequestKey; }
     public String getCreationRequestHash() { return creationRequestHash; }

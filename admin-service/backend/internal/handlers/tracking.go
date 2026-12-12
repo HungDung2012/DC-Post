@@ -39,7 +39,7 @@ func SubmitShipperLocation(c *gin.Context) {
 		return
 	}
 	if err != nil || input.Latitude == nil || input.Longitude == nil {
-		bad(c, http.StatusBadRequest, "Thiếu hoặc sai định dạng latitude/longitude")
+		bad(c, http.StatusBadRequest, "Tọa độ GPS bị thiếu hoặc không hợp lệ")
 		return
 	}
 	if *input.Latitude < -90 || *input.Latitude > 90 || *input.Longitude < -180 || *input.Longitude > 180 {
@@ -92,10 +92,10 @@ func SubmitShipperLocation(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 6*time.Second)
 	defer cancel()
 	if err := tracking.PublishLocation(ctx, event); err != nil {
-		bad(c, http.StatusServiceUnavailable, "Chưa gửi được vị trí vào Kafka. Kiểm tra Kafka tại localhost:9092 rồi thử lại")
+		bad(c, http.StatusServiceUnavailable, "Chưa thể cập nhật vị trí lúc này. Vui lòng thử lại sau.")
 		return
 	}
-	c.JSON(http.StatusAccepted, gin.H{"message": "Đã gửi vị trí GPS vào Kafka", "data": gin.H{"shipper_user_id": userID, "recorded_at": recordedAt}})
+	c.JSON(http.StatusAccepted, gin.H{"message": "Đã cập nhật vị trí GPS", "data": gin.H{"shipper_user_id": userID, "recorded_at": recordedAt}})
 }
 
 type trackingLocationDTO struct {
@@ -112,6 +112,30 @@ type trackingLocationDTO struct {
 	ReceivedAt   time.Time `json:"received_at"`
 }
 
+func stopShipperLocation(ctx context.Context, userID uint) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	// A stop must take effect even if the first point has not been processed yet.
+	var stoppedAt time.Time
+	err := db().WithContext(ctx).Raw(`INSERT INTO shipper_locations (user_id, latitude, longitude, recorded_at, received_at, is_sharing, stopped_at)
+		VALUES (?, 0, 0, '0001-01-01 00:00:00+00', NOW(), FALSE, NOW())
+		ON CONFLICT (user_id) DO UPDATE SET is_sharing = FALSE, stopped_at = NOW()
+		RETURNING stopped_at`, userID).Scan(&stoppedAt).Error
+	if err != nil {
+		return err
+	}
+	tracking.DefaultHub.BroadcastStoppedAt(userID, stoppedAt)
+	return nil
+}
+
+func StopShipperLocation(c *gin.Context) {
+	if err := stopShipperLocation(c.Request.Context(), c.GetUint("user_id")); err != nil {
+		bad(c, http.StatusServiceUnavailable, "Chưa thể dừng chia sẻ vị trí. Vui lòng thử lại sau.")
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "Đã dừng chia sẻ vị trí"})
+}
+
 func ListTrackingLocations(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 5*time.Second)
 	defer cancel()
@@ -120,7 +144,7 @@ func ListTrackingLocations(c *gin.Context) {
 		Select("sl.user_id AS user_id, u.full_name, COALESCE(s.vehicle_plate, '') AS vehicle_plate, COALESCE(s.area, '') AS area, sl.latitude, sl.longitude, sl.accuracy_m, sl.speed_mps, sl.heading_deg, sl.recorded_at, sl.received_at").
 		Joins("JOIN staff_accounts u ON u.user_id = sl.user_id").
 		Joins("LEFT JOIN shippers s ON s.user_id = u.user_id AND s.deleted_at IS NULL").
-		Where("u.status = ?", "active").
+		Where("u.status = ? AND sl.is_sharing = ?", "active", true).
 		Order("sl.received_at DESC").
 		Scan(&locations).Error
 	if err != nil {
@@ -149,7 +173,7 @@ var trackingUpgrader = websocket.Upgrader{
 func TrackingWebSocket(c *gin.Context) {
 	userID, ok := tracking.ConsumeTicket(c.Query("ticket"))
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"message": "Phiên WebSocket không hợp lệ hoặc đã hết hạn"})
+		c.JSON(http.StatusUnauthorized, gin.H{"message": "Phiên theo dõi bản đồ không hợp lệ hoặc đã hết hạn"})
 		return
 	}
 	var user models.User

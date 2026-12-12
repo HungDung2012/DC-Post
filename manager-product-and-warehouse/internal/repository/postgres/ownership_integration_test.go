@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"dc-post/manager-product-and-warehouse/internal/domain"
 	"dc-post/manager-product-and-warehouse/internal/dto"
 	"dc-post/manager-product-and-warehouse/internal/owner"
 	"dc-post/manager-product-and-warehouse/internal/usecase"
@@ -66,7 +67,45 @@ func TestOperationalOwnershipPostgres(t *testing.T) {
 			t.Fatalf("migration %s: %v", file, err)
 		}
 	}
+	t.Run("warehouse edits preserve omitted location fields and clear explicit values", func(t *testing.T) {
+		repository := NewWarehouseRepository(pool)
+		warehouses := usecase.NewWarehouseUsecase(repository, nil, nil)
+		actor := usecase.Actor{UserID: 1, Role: usecase.RoleAdmin}
+		lat, lng := 0.0, 105.8542
+		created, err := warehouses.CreateWarehouse(ctx, actor, dto.WarehouseReq{
+			WarehouseName: "Kho thử nghiệm", Address: "Hà Nội", Latitude: &lat, Longitude: &lng,
+			AddressNote: "Cổng số 2", WarehouseType: "HUB", RegionCode: "HN",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		updated, err := warehouses.UpdateWarehouse(ctx, actor, created.WarehouseID,
+			dto.WarehouseReq{WarehouseName: "Kho đã đổi tên", Address: "Hà Nội"})
+		if err != nil || updated.Latitude == nil || *updated.Latitude != lat || updated.Longitude == nil ||
+			*updated.Longitude != lng || updated.AddressNote != "Cổng số 2" || updated.WarehouseType != "HUB" || updated.RegionCode != "HN" {
+			t.Fatalf("legacy update lost location fields: %+v, %v", updated, err)
+		}
+		var clear dto.WarehouseReq
+		if err := json.Unmarshal([]byte(`{"warehouse_name":"Kho đã đổi tên","address":"Hà Nội","latitude":null,"longitude":null,"address_note":""}`), &clear); err != nil {
+			t.Fatal(err)
+		}
+		updated, err = warehouses.UpdateWarehouse(ctx, actor, created.WarehouseID, clear)
+		if err != nil || updated.Latitude != nil || updated.Longitude != nil || updated.AddressNote != "" || updated.WarehouseType != "HUB" {
+			t.Fatalf("explicit clear changed the wrong fields: %+v, %v", updated, err)
+		}
+		stored, err := repository.GetWarehouseByID(ctx, created.WarehouseID)
+		if err != nil || stored.Latitude != nil || stored.Longitude != nil || stored.AddressNote != "" || stored.WarehouseType != "HUB" {
+			t.Fatalf("warehouse did not persist the update: %+v, %v", stored, err)
+		}
+	})
 	canonical := func(code string) map[string]any {
+		if code == "CP-TRANSFER" {
+			return map[string]any{"customerId": int64(9000000000), "shipment": map[string]any{
+				"trackingCode": code, "pickupMethod": "HOME_PICKUP",
+				"sender":    map[string]string{"address": "Quận Hoàn Kiếm, Hà Nội"},
+				"recipient": map[string]string{"address": "Quận Ngô Quyền, Hải Phòng"},
+			}}
+		}
 		return map[string]any{"customerId": int64(9000000000), "shipment": map[string]any{"trackingCode": code, "createdAt": "2026-12-04T00:00:00Z", "sender": map[string]any{"name": "Owner contact"}, "items": []any{map[string]any{"name": "Canonical cargo"}}}}
 	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -75,6 +114,10 @@ func TestOperationalOwnershipPostgres(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/internal/shippers/candidates" {
+			fmt.Fprint(w, `{"data":[{"user_id":45}]}`)
+			return
+		}
 		if strings.HasPrefix(r.URL.Path, "/internal/staff/") {
 			json.NewEncoder(w).Encode(map[string]any{"user_id": 45, "active": true, "roles": []string{"Shipper"}, "full_name": "Canonical shipper"})
 			return
@@ -171,4 +214,94 @@ func TestOperationalOwnershipPostgres(t *testing.T) {
 	if err != nil || summary.Total != 2 || summary.Failed != 1 || summary.Cancelled != 1 {
 		t.Fatalf("summary: %+v %v", summary, err)
 	}
+	t.Run("reassignment stores an offer and releases the old assignment", func(t *testing.T) {
+		result, err := uc.AutoAssignCustomerParcel(ctx, usecase.Actor{UserID: 1, Role: usecase.RoleAdmin}, "CP-LIVE")
+		if err != nil || result.AssignmentStatus != "PENDING_ACCEPTANCE" || result.ShipperID != nil || result.OfferedShipperID == nil || *result.OfferedShipperID != 45 || result.OfferedAt == nil {
+			t.Fatalf("offer: %+v %v", result, err)
+		}
+		loads, err := repo.CountActiveShipperLoads(ctx)
+		if err != nil || loads[45] != 1 {
+			t.Fatalf("pending load: %+v %v", loads, err)
+		}
+		page, err := uc.ListAssignments(ctx, 45, 1, 10, "search misses offer", "CREATED")
+		if err != nil || len(page.Items) != 0 || len(page.PendingOffers) != 1 ||
+			page.PendingOffers[0].Customer.Shipment.TrackingCode != "CP-LIVE" || page.PendingOffers[0].OfferID == 0 {
+			t.Fatalf("shipper offer list: %+v %v", page, err)
+		}
+		filtered, err := uc.ListCustomerParcelsFiltered(ctx, usecase.Actor{UserID: 1, Role: usecase.RoleAdmin}, 1, 100, "", "DELIVERY_FAILED", "PENDING_ACCEPTANCE")
+		if err != nil || filtered.Pagination.Total != 1 || len(filtered.Items) != 1 || filtered.Items[0].Customer.Shipment.TrackingCode != "CP-LIVE" {
+			t.Fatalf("combined filters: %+v %v", filtered, err)
+		}
+		accepted, err := uc.AcceptShipperOffer(ctx, 45, shipment.ID)
+		if err != nil || accepted.AssignmentStatus != "ACCEPTED" || accepted.ShipperID == nil || *accepted.ShipperID != 45 || accepted.OfferedShipperID != nil {
+			t.Fatalf("accepted: %+v %v", accepted, err)
+		}
+		page, err = uc.ListAssignments(ctx, 45, 1, 10, "", "")
+		if err != nil || len(page.Items) != 1 || len(page.PendingOffers) != 0 {
+			t.Fatalf("accepted list: %+v %v", page, err)
+		}
+	})
+	t.Run("warehouse transfer persists the route receipt and shipper release", func(t *testing.T) {
+		warehouses := NewWarehouseRepository(pool)
+		hub := domain.Warehouse{Name: "Kho trung chuyển Bắc", Address: "Bắc Ninh", WarehouseType: "HUB"}
+		if err := warehouses.CreateWarehouse(ctx, &hub); err != nil {
+			t.Fatal(err)
+		}
+		origin := domain.Warehouse{Name: "Kho Hoàn Kiếm", Address: "Quận Hoàn Kiếm, Hà Nội", WarehouseType: "BRANCH", ParentHubID: &hub.ID}
+		dest := domain.Warehouse{Name: "Kho Ngô Quyền", Address: "Quận Ngô Quyền, Hải Phòng", WarehouseType: "BRANCH", ParentHubID: &hub.ID}
+		for _, wh := range []*domain.Warehouse{&origin, &dest} {
+			if err := warehouses.CreateWarehouse(ctx, wh); err != nil {
+				t.Fatal(err)
+			}
+		}
+		const receiver, shipper = 8, 45
+		if err := warehouses.AssignStaff(ctx, domain.WarehouseStaff{WarehouseID: hub.ID, UserID: receiver}); err != nil {
+			t.Fatal(err)
+		}
+		status, err := repo.GetStatusByCode(ctx, domain.ShipmentStatusInTransit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shipperID := shipper
+		shipment := domain.Shipment{TrackingCode: "CP-TRANSFER", CurrentWarehouseID: &origin.ID, StatusID: status.ID, ShipperID: &shipperID}
+		if err := repo.Create(ctx, &shipment); err != nil {
+			t.Fatal(err)
+		}
+		admin := usecase.Actor{Role: usecase.RoleAdmin, UserID: 9}
+		route, err := uc.PlanShipmentRoute(ctx, admin, shipment.ID)
+		if err != nil || route.NextWarehouseID == nil || *route.NextWarehouseID != hub.ID || len(route.TransferLegs) != 2 {
+			t.Fatalf("plan: %+v, %v", route, err)
+		}
+		handedOver, err := uc.HandoverAssignmentToWarehouse(ctx, shipper, shipment.ID, dto.WarehouseTransferRequest{RequestKey: "handover-pg"})
+		if err != nil || handedOver.PendingReceiveWarehouseID == nil || *handedOver.PendingReceiveWarehouseID != hub.ID ||
+			handedOver.TransferLegs[0].Status != domain.LegInProgress {
+			t.Fatalf("handover: %+v, %v", handedOver, err)
+		}
+		offer := domain.ShipmentAssignmentOffer{ShipmentID: shipment.ID, ShipperID: 46, Status: domain.OfferPending}
+		if err := repo.CreateAssignmentOffer(ctx, &offer); err != nil {
+			t.Fatal(err)
+		}
+		actor := usecase.Actor{Role: usecase.RoleStaff, UserID: receiver}
+		for range 2 {
+			received, err := uc.ReceiveShipmentAtWarehouse(ctx, actor, shipment.ID, dto.WarehouseTransferRequest{WarehouseID: hub.ID, RequestKey: "receipt-pg"})
+			if err != nil || received.NextWarehouseID == nil || *received.NextWarehouseID != dest.ID ||
+				received.PendingReceiveWarehouseID != nil || received.ShipperID != nil || received.AssignmentStatus != domain.AssignmentUnassigned {
+				t.Fatalf("receipt: %+v, %v", received, err)
+			}
+		}
+		replanned, err := uc.PlanShipmentRoute(ctx, admin, shipment.ID)
+		if err != nil || len(replanned.TransferLegs) != 2 || replanned.TransferLegs[0].ID != route.TransferLegs[0].ID ||
+			replanned.TransferLegs[0].CompletedAt == nil || replanned.TransferLegs[0].Status != domain.LegCompleted ||
+			replanned.TransferLegs[1].ToWarehouseName != dest.Name {
+			t.Fatalf("replan must preserve completed history: %+v, %v", replanned, err)
+		}
+		public, err := uc.GetPublicTracking(ctx, shipment.TrackingCode)
+		if err != nil || len(public.Events) != 2 || !strings.Contains(public.Events[0].Area, hub.Name) {
+			t.Fatalf("public tracking: %+v, %v", public, err)
+		}
+		var offerStatus string
+		if err := pool.QueryRow(ctx, "SELECT status FROM shipment_assignment_offers WHERE offer_id=$1", offer.ID).Scan(&offerStatus); err != nil || offerStatus != domain.OfferCancelled {
+			t.Fatalf("offer status=%q err=%v", offerStatus, err)
+		}
+	})
 }

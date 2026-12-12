@@ -77,6 +77,8 @@ func warehouseStaffHandlerDB(t *testing.T, user models.User) *roleConn {
 			if slices.Contains(values, any("WarehouseStaff")) {
 				*out = append(*out, user)
 			}
+		case *[]models.Shipper:
+			*out = nil
 		case *int64:
 			switch tx.Statement.Table {
 			case "shippers":

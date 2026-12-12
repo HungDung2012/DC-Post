@@ -10,6 +10,7 @@ import {
   UnlockOutlined, ReloadOutlined, DeleteOutlined
 } from '@ant-design/icons'
 import api from '../api/client'
+import { PHONE_PATTERN } from './accountRules'
 
 export type Field = {
   name: string
@@ -18,6 +19,7 @@ export type Field = {
   type?: 'text' | 'password' | 'textarea' | 'select' | 'multi'
   options?: { label: string; value: string }[]
   placeholder?: string
+  visibleWhen?: (values: Record<string, any>) => boolean
 }
 
 export type Column = {
@@ -36,7 +38,11 @@ type Props = {
   columns: Column[]
   createLabel?: string
   searchPlaceholder?: string
+  allowCreate?: boolean
   allowDelete?: boolean
+  deleteTitle?: string
+  deleteDescription?: string
+  getDeleteState?: (record: any, meta: { activeAdminCount?: number }) => { disabled: boolean; reason?: string }
 }
 
 export default function ResourcePage({
@@ -48,7 +54,11 @@ export default function ResourcePage({
   columns,
   createLabel = 'Thêm mới',
   searchPlaceholder = 'Tìm kiếm...',
-  allowDelete = false
+  allowCreate = true,
+  allowDelete = false,
+  deleteTitle = 'Xóa tài khoản?',
+  deleteDescription,
+  getDeleteState,
 }: Props) {
   const [rows, setRows] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
@@ -58,11 +68,13 @@ export default function ResourcePage({
   const [page, setPage] = useState(1)
   const [limit, setLimit] = useState(10)
   const [total, setTotal] = useState(0)
+  const [activeAdminCount, setActiveAdminCount] = useState<number>()
   const [saving, setSaving] = useState(false)
   const [deletingId, setDeletingId] = useState<string | number | null>(null)
   const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState<any>(null)
   const [form] = Form.useForm()
+  const formValues = Form.useWatch([], form)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -79,6 +91,7 @@ export default function ResourcePage({
       const data = res.data.data || []
       setRows(data)
       setTotal(res.data.pagination?.total ?? data.length)
+      setActiveAdminCount(res.data.active_admin_count)
     } catch (error: any) {
       message.error(error.response?.data?.message || `Không tải được ${title.toLowerCase()}`)
     } finally {
@@ -100,6 +113,12 @@ export default function ResourcePage({
     form.resetFields()
     const values: any = { ...record }
     if (record.roles) values.roles = record.roles.map((item: any) => item.role_name)
+    if (endpoint === 'users') {
+      values.area = record.area ?? ''
+      values.vehicle_plate = record.vehicle_plate ?? ''
+      values.identity_number = record.identity_number ?? ''
+      values.notes = record.notes ?? ''
+    }
     values.password = ''
     form.setFieldsValue(values)
     setOpen(true)
@@ -144,10 +163,10 @@ export default function ResourcePage({
     setDeletingId(id)
     try {
       const response = await api.delete(`/admin/${endpoint}/${id}`)
-      message.success(response.data?.message || 'Đã xóa nhân viên vận chuyển')
+      message.success(response.data?.message || 'Đã xóa tài khoản')
       await load()
     } catch (error: any) {
-      message.error(error.response?.data?.message || 'Không thể xóa nhân viên vận chuyển')
+      message.error(error.response?.data?.message || 'Không thể xóa tài khoản')
     } finally {
       setDeletingId(null)
     }
@@ -176,45 +195,55 @@ export default function ResourcePage({
       key: 'actions',
       width: actionWidth,
       fixed: 'right',
-      render: (_: any, record: any) => (
-        <Space size={6}>
-          <Tooltip title="Chỉnh sửa thông tin">
-            <Button icon={<EditOutlined />} onClick={() => openEdit(record)} />
-          </Tooltip>
-          <Popconfirm
-            title={record.status === 'active' ? 'Khóa tài khoản này?' : 'Kích hoạt lại tài khoản?'}
-            onConfirm={() => toggleStatus(record)}
-            okText="Xác nhận"
-            cancelText="Hủy"
-          >
-            <Tooltip title={record.status === 'active' ? 'Khóa tài khoản' : 'Kích hoạt'}>
-              <Button
-                danger={record.status === 'active'}
-                icon={record.status === 'active' ? <LockOutlined /> : <UnlockOutlined />}
-              />
+      render: (_: any, record: any) => {
+        const deleteState = allowDelete ? getDeleteState?.(record, { activeAdminCount }) : undefined
+        const deleteLabel = `Xóa ${record.full_name || 'nhân viên'}`
+        return (
+          <Space size={6}>
+            <Tooltip title="Chỉnh sửa thông tin">
+              <Button icon={<EditOutlined />} onClick={() => openEdit(record)} />
             </Tooltip>
-          </Popconfirm>
-          {allowDelete && (
             <Popconfirm
-              title="Xóa nhân viên vận chuyển?"
-              description="Hồ sơ sẽ được gỡ khỏi danh sách. Nếu đã có lịch sử vận đơn, hệ thống sẽ khóa tài khoản và giữ dữ liệu lịch sử để bảo toàn liên kết."
-              okText="Xóa nhân viên"
-              cancelText="Không xóa"
-              okButtonProps={{ danger: true, loading: deletingId === record[keyField] }}
-              onConfirm={() => deleteRecord(record)}
+              title={record.status === 'active' ? 'Khóa tài khoản này?' : 'Kích hoạt lại tài khoản?'}
+              onConfirm={() => toggleStatus(record)}
+              okText="Xác nhận"
+              cancelText="Hủy"
             >
-              <Tooltip title="Xóa nhân viên">
+              <Tooltip title={record.status === 'active' ? 'Khóa tài khoản' : 'Kích hoạt'}>
                 <Button
-                  danger
-                  icon={<DeleteOutlined />}
-                  loading={deletingId === record[keyField]}
-                  aria-label={`Xóa ${record.full_name || 'nhân viên'}`}
+                  danger={record.status === 'active'}
+                  icon={record.status === 'active' ? <LockOutlined /> : <UnlockOutlined />}
                 />
               </Tooltip>
             </Popconfirm>
-          )}
-        </Space>
-      )
+            {allowDelete && (deleteState?.disabled ? (
+              <Tooltip title={deleteState.reason}>
+                <span tabIndex={0} aria-label={deleteLabel}>
+                  <Button danger disabled icon={<DeleteOutlined />} aria-label={deleteLabel} />
+                </span>
+              </Tooltip>
+            ) : (
+              <Popconfirm
+                title={deleteTitle}
+                description={deleteDescription}
+                okText="Xóa nhân viên"
+                cancelText="Không xóa"
+                okButtonProps={{ danger: true, loading: deletingId === record[keyField] }}
+                onConfirm={() => deleteRecord(record)}
+              >
+                <Tooltip title="Xóa nhân viên">
+                  <Button
+                    danger
+                    icon={<DeleteOutlined />}
+                    loading={deletingId === record[keyField]}
+                    aria-label={deleteLabel}
+                  />
+                </Tooltip>
+              </Popconfirm>
+            ))}
+          </Space>
+        )
+      }
     }
   ]
 
@@ -229,9 +258,11 @@ export default function ResourcePage({
           <Typography.Title level={2}>{title}</Typography.Title>
           <Typography.Text type="secondary">{subtitle}</Typography.Text>
         </div>
-        <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-          {createLabel}
-        </Button>
+        {allowCreate && (
+          <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+            {createLabel}
+          </Button>
+        )}
       </div>
 
       <Card bordered={false} className="table-card">
@@ -305,7 +336,7 @@ export default function ResourcePage({
       >
         <Form form={form} layout="vertical" className="resource-form">
           <div className="form-grid">
-            {fields.map((field) => (
+            {fields.filter(field => !field.visibleWhen || field.visibleWhen(formValues ?? {})).map((field) => (
               <Form.Item
                 key={field.name}
                 name={field.name}
@@ -319,6 +350,9 @@ export default function ResourcePage({
                         { type: 'email' as const, message: 'Email không hợp lệ' },
                         { pattern: /^[^\s@]+@gmail\.com$/i, message: 'Chỉ chấp nhận địa chỉ @gmail.com' }
                       ]
+                    : []),
+                  ...(field.name === 'phone'
+                    ? [{ pattern: PHONE_PATTERN, transform: (value?: string) => value?.trim(), message: 'Số điện thoại chỉ gồm 9 đến 15 chữ số' }]
                     : []),
                   ...(field.type === 'password'
                     ? [{ min: 8, message: 'Tối thiểu 8 ký tự' }]

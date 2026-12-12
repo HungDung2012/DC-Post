@@ -166,3 +166,58 @@ func TestAssignmentListHandlesEmptyAndMoreThan100HistoricalParcels(t *testing.T)
 		t.Fatalf("page=%+v %v calls=%d", page, err, calls)
 	}
 }
+
+func TestCanonicalFinancialFieldsPassThroughParcelAndAssignmentResponses(t *testing.T) {
+	const canonical = `{"customerId":7,"shipment":{"trackingCode":"CP-001","shippingFee":25000,"shippingPayer":"RECIPIENT","codAmount":150000,"recipientCollectAmount":175000}}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/internal/staff/45":
+			fmt.Fprint(w, `{"user_id":45,"active":true,"roles":["Shipper"]}`)
+		case "/api/v1/internal/shipments/by-tracking/CP-001":
+			fmt.Fprint(w, canonical)
+		case "/api/v1/internal/shipments":
+			fmt.Fprintf(w, `{"items":[%s],"totalElements":1,"totalPages":1,"page":0,"size":10}`, canonical)
+		case "/api/v1/internal/shipments/batch":
+			fmt.Fprintf(w, `{"items":[%s]}`, canonical)
+		default:
+			t.Errorf("unexpected owner request %s", r.URL)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer server.Close()
+	shipment := domain.Shipment{ID: 51, TrackingCode: "CP-001", StatusID: 2}
+	store := &assignmentListStore{rows: []domain.Shipment{shipment}}
+	store.shipment = shipment
+	uc := NewShipmentUsecase(store, nil, nil)
+	uc.SetOwners(owner.NewCustomer(server.URL, "customer-key", server.Client()), owner.NewStaff(server.URL, "staff-key", server.Client()))
+
+	detail, err := uc.GetCustomerParcel(t.Context(), uc01Admin, "CP-001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parcels, err := uc.ListCustomerParcels(t.Context(), uc01Admin, 1, 10, "")
+	if err != nil || len(parcels.Items) != 1 {
+		t.Fatalf("parcel list: %+v, %v", parcels, err)
+	}
+	assignments, err := uc.ListAssignments(t.Context(), 45, 1, 10, "", "")
+	if err != nil || len(assignments.Items) != 1 {
+		t.Fatalf("assignment list: %+v, %v", assignments, err)
+	}
+	for name, parcel := range map[string]ComposedParcel{"detail": detail, "parcel list": parcels.Items[0], "assignments": assignments.Items[0]} {
+		t.Run(name, func(t *testing.T) {
+			body, err := json.Marshal(parcel)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var response struct {
+				Customer json.RawMessage `json:"customer"`
+			}
+			if err := json.Unmarshal(body, &response); err != nil {
+				t.Fatal(err)
+			}
+			if string(response.Customer) != canonical {
+				t.Fatalf("canonical Customer snapshot changed: %s", response.Customer)
+			}
+		})
+	}
+}

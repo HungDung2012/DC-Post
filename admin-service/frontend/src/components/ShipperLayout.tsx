@@ -1,7 +1,9 @@
-import { Layout, Button, Space, Typography, Avatar, Tag } from 'antd'
+import { useState } from 'react'
+import { Layout, Button, Typography, Avatar, Tag } from 'antd'
 import { CarOutlined, LogoutOutlined, UserOutlined, EnvironmentOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
+import { ShipperGPSProvider, useShipperGPS } from '../auth/ShipperGPSContext'
 
 const { Header, Content } = Layout
 
@@ -10,8 +12,19 @@ function ShipFlowMark() {
 }
 
 export default function ShipperLayout() {
+  return <ShipperGPSProvider><ShipperWorkspace /></ShipperGPSProvider>
+}
+
+function ShipperWorkspace() {
   const { user, logout } = useAuth()
+  const { autoSharing, sharing, sendState, pauseForLogout } = useShipperGPS()
+  const [loggingOut, setLoggingOut] = useState(false)
   const location = useLocation()
+  const signOut = async () => {
+    setLoggingOut(true)
+    await pauseForLogout()
+    await logout()
+  }
   const currentTitle = location.pathname.endsWith('/profile')
     ? 'Hồ sơ cá nhân'
     : location.pathname.endsWith('/location')
@@ -34,7 +47,10 @@ export default function ShipperLayout() {
             <Avatar size={38} icon={<UserOutlined />} />
             <span><strong>{user?.full_name || 'Nhân viên vận chuyển'}</strong><small>Nhân viên vận chuyển</small></span>
           </div>
-          <Button icon={<LogoutOutlined />} onClick={logout} className="shipper-logout">Đăng xuất</Button>
+          {autoSharing && <Tag color={sharing && sendState !== 'error' ? 'success' : 'warning'}>
+            {sendState === 'error' ? 'Cần kiểm tra định vị' : 'Tự động chia sẻ vị trí'}
+          </Tag>}
+          <Button icon={<LogoutOutlined />} onClick={() => void signOut()} loading={loggingOut} className="shipper-logout">Đăng xuất</Button>
         </div>
       </Header>
 

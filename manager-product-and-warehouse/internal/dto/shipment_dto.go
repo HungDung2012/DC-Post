@@ -24,12 +24,43 @@ type ScanTrackingEventReq struct {
 	WarehouseID     *int   `json:"warehouse_id"`
 }
 type ShipmentTrackingResponse struct {
+	ShipmentRouteResponse
 	ShipmentID       int                     `json:"shipment_id"`
 	TrackingCode     string                  `json:"tracking_code"`
 	CurrentStatus    string                  `json:"current_status"`
 	CurrentWarehouse *WarehouseSummary       `json:"current_warehouse"`
 	DeliveredAt      *time.Time              `json:"delivered_at"`
 	Events           []TrackingEventResponse `json:"events"`
+}
+
+type WarehouseTransferRequest struct {
+	WarehouseID int    `json:"warehouse_id"`
+	Note        string `json:"note"`
+	RequestKey  string `json:"request_key"`
+}
+
+type ShipmentRouteResponse struct {
+	DestinationWarehouseID    *int                  `json:"destination_warehouse_id"`
+	NextWarehouseID           *int                  `json:"next_warehouse_id"`
+	PendingReceiveWarehouseID *int                  `json:"pending_receive_warehouse_id"`
+	NextWarehouse             *WarehouseSummary     `json:"next_warehouse"`
+	PendingReceiveWarehouse   *WarehouseSummary     `json:"pending_receive_warehouse"`
+	TransferLegs              []TransferLegResponse `json:"transfer_legs"`
+}
+
+type TransferLegResponse struct {
+	ID                int        `json:"leg_id"`
+	ShipmentID        int        `json:"shipment_id"`
+	SequenceNo        int        `json:"sequence_no"`
+	LegType           string     `json:"leg_type"`
+	FromWarehouseID   *int       `json:"from_warehouse_id"`
+	FromWarehouseName string     `json:"from_warehouse_name"`
+	ToWarehouseID     *int       `json:"to_warehouse_id"`
+	ToWarehouseName   string     `json:"to_warehouse_name"`
+	Status            string     `json:"status"`
+	ShipperID         *int       `json:"shipper_id"`
+	CompletedAt       *time.Time `json:"completed_at"`
+	CreatedAt         time.Time  `json:"created_at"`
 }
 type TrackingEventResponse struct {
 	Note            string    `json:"note"`

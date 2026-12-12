@@ -17,22 +17,70 @@ const (
 	PickupMethodHomePickup       = "HOME_PICKUP"
 	PickupMethodDropOff          = "DROP_OFF"
 
-	OperationSubmit  = "SUBMIT"
-	OperationCancel  = "CANCEL"
-	OutcomeConfirmed = "CONFIRMED"
-	OutcomeRejected  = "REJECTED"
+	OperationSubmit   = "SUBMIT"
+	OperationCancel   = "CANCEL"
+	OperationHandover = "HANDOVER"
+	OperationReceive  = "RECEIVE"
+	OutcomeConfirmed  = "CONFIRMED"
+	OutcomeRejected   = "REJECTED"
+
+	AssignmentUnassigned = "UNASSIGNED"
+	AssignmentPending    = "PENDING_ACCEPTANCE"
+	AssignmentManual     = "MANUAL_REQUIRED"
+	AssignmentAccepted   = "ACCEPTED"
+
+	OfferPending   = "PENDING"
+	OfferAccepted  = "ACCEPTED"
+	OfferDeclined  = "DECLINED"
+	OfferCancelled = "CANCELLED"
 )
 
 type Shipment struct {
-	ID                 int
-	TrackingCode       string
-	ShipperID          *int
-	StatusID           int
-	CurrentWarehouseID *int
-	DeliveredAt        *time.Time
-	SourceType         string
-	CreatedAt          time.Time
-	UpdatedAt          time.Time
+	ID                        int
+	TrackingCode              string
+	ShipperID                 *int
+	AssignmentStatus          string
+	OfferedShipperID          *int
+	OfferedAt                 *time.Time
+	StatusID                  int
+	CurrentWarehouseID        *int
+	DestinationWarehouseID    *int
+	NextWarehouseID           *int
+	PendingReceiveWarehouseID *int
+	DeliveredAt               *time.Time
+	SourceType                string
+	CreatedAt                 time.Time
+	UpdatedAt                 time.Time
+}
+
+const (
+	LegWarehouseTransfer = "WAREHOUSE_TRANSFER"
+	LegPlanned           = "PLANNED"
+	LegInProgress        = "IN_PROGRESS"
+	LegCompleted         = "COMPLETED"
+)
+
+type ShipmentTransferLeg struct {
+	ID              int
+	ShipmentID      int
+	SequenceNo      int
+	LegType         string
+	FromWarehouseID *int
+	ToWarehouseID   *int
+	Status          string
+	ShipperID       *int
+	CompletedAt     *time.Time
+	CreatedAt       time.Time
+}
+
+type ShipmentAssignmentOffer struct {
+	ID            int
+	ShipmentID    int
+	ShipperID     int
+	Status        string
+	DeclineReason string
+	OfferedAt     time.Time
+	RespondedAt   *time.Time
 }
 
 type ShipmentIdempotencyRecord struct {

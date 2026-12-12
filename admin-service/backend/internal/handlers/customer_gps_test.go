@@ -20,15 +20,17 @@ func TestCustomerGPSPrivacyAndLifecycle(t *testing.T) {
 		want                                    int
 		availability                            string
 		gps                                     bool
+		sharing                                 bool
 	}{
-		{"available", "CUSTOMER_PARCEL", "IN_TRANSIT", "7", "9", 200, "AVAILABLE", true},
-		{"owner", "CUSTOMER_PARCEL", "IN_TRANSIT", "8", "9", 404, "", false},
-		{"order", "ORDER", "IN_TRANSIT", "7", "9", 502, "", false},
-		{"terminal", "CUSTOMER_PARCEL", "DELIVERED", "7", "9", 200, "COMPLETED", false},
-		{"cancelled", "CUSTOMER_PARCEL", "CANCELLED", "7", "9", 200, "COMPLETED", false},
-		{"waiting", "CUSTOMER_PARCEL", "CREATED", "7", "9", 200, "NOT_IN_TRANSIT", false},
-		{"unassigned", "CUSTOMER_PARCEL", "IN_TRANSIT", "7", "null", 200, "NOT_ASSIGNED", false},
-		{"unknown status", "CUSTOMER_PARCEL", "ALIEN", "7", "9", 502, "", false},
+		{"available", "CUSTOMER_PARCEL", "IN_TRANSIT", "7", "9", 200, "AVAILABLE", true, true},
+		{"stopped", "CUSTOMER_PARCEL", "OUT_FOR_DELIVERY", "7", "9", 200, "NO_LOCATION", true, false},
+		{"owner", "CUSTOMER_PARCEL", "IN_TRANSIT", "8", "9", 404, "", false, true},
+		{"order", "ORDER", "IN_TRANSIT", "7", "9", 502, "", false, true},
+		{"terminal", "CUSTOMER_PARCEL", "DELIVERED", "7", "9", 200, "COMPLETED", false, true},
+		{"cancelled", "CUSTOMER_PARCEL", "CANCELLED", "7", "9", 200, "COMPLETED", false, true},
+		{"waiting", "CUSTOMER_PARCEL", "CREATED", "7", "9", 200, "NOT_IN_TRANSIT", false, true},
+		{"unassigned", "CUSTOMER_PARCEL", "IN_TRANSIT", "7", "null", 200, "NOT_ASSIGNED", false, true},
+		{"unknown status", "CUSTOMER_PARCEL", "ALIEN", "7", "9", 502, "", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -44,7 +46,7 @@ func TestCustomerGPSPrivacyAndLifecycle(t *testing.T) {
 			b.active = func(context.Context, int32) (bool, error) { return true, nil }
 			b.location = func(context.Context, int32) (*models.ShipperLocation, error) {
 				reads++
-				return &models.ShipperLocation{Latitude: 0, Longitude: 10, RecordedAt: time.Now(), ReceivedAt: time.Now()}, nil
+				return &models.ShipperLocation{IsSharing: tc.sharing, Latitude: 0, Longitude: 10, RecordedAt: time.Now(), ReceivedAt: time.Now()}, nil
 			}
 			router := gin.New()
 			router.GET("/:code", b.customerLocation)
@@ -61,6 +63,9 @@ func TestCustomerGPSPrivacyAndLifecycle(t *testing.T) {
 			if tc.availability != "" && !strings.Contains(w.Body.String(), `"availability":"`+tc.availability+`"`) {
 				t.Fatal(w.Body.String())
 			}
+			if tc.availability == "NO_LOCATION" && !strings.Contains(w.Body.String(), `"location":null`) {
+				t.Fatal("stopped shipper coordinates leaked")
+			}
 			if strings.Contains(w.Body.String(), "secret") || strings.Contains(w.Body.String(), "shipper_user_id") {
 				t.Fatal("private fields leaked")
 			}
@@ -74,10 +79,10 @@ func TestCustomerGPSPrivacyAndLifecycle(t *testing.T) {
 func TestCustomerPointRejectsInvalidAndInvertedTimestamps(t *testing.T) {
 	now := time.Now()
 	for _, point := range []*models.ShipperLocation{
-		{Latitude: 91, Longitude: 1, RecordedAt: now, ReceivedAt: now},
-		{Latitude: 1, Longitude: math.NaN(), RecordedAt: now, ReceivedAt: now},
-		{Latitude: 1, Longitude: 1, RecordedAt: now.Add(time.Second), ReceivedAt: now},
-		{Latitude: 1, Longitude: 1, RecordedAt: now, ReceivedAt: now.Add(5 * time.Minute)},
+		{IsSharing: true, Latitude: 91, Longitude: 1, RecordedAt: now, ReceivedAt: now},
+		{IsSharing: true, Latitude: 1, Longitude: math.NaN(), RecordedAt: now, ReceivedAt: now},
+		{IsSharing: true, Latitude: 1, Longitude: 1, RecordedAt: now.Add(time.Second), ReceivedAt: now},
+		{IsSharing: true, Latitude: 1, Longitude: 1, RecordedAt: now, ReceivedAt: now.Add(5 * time.Minute)},
 	} {
 		if validCustomerPoint(point) {
 			t.Fatalf("invalid point accepted: %+v", point)

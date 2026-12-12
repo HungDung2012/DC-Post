@@ -23,8 +23,14 @@ export function getHomeRoute(user: Account) {
 }
 
 export const canUseSystem = (user: Account) => getHomeRoute(user) !== '/login'
+
+export function parcelAssignmentPath(user: Account) {
+  if (isAdmin(user)) return '/parcel-assignment'
+  if (isWarehouseStaff(user)) return '/warehouse/parcel-assignment'
+}
+
 export function warehouseAdminRedirect(user: Account, pathname: string) {
   if (!isAdmin(user)) return undefined
   const target = pathname.slice('/warehouse'.length).replace(/\/$/, '')
-  return ['/warehouses', '/products', '/inventory', '/parcels', '/profile'].includes(target) ? target : '/'
+  return ['/warehouses', '/products', '/inventory', '/parcels', '/profile', '/parcel-assignment'].includes(target) ? target : '/'
 }

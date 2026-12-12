@@ -76,6 +76,31 @@ func TestGetPublicTrackingRejectsBlankAndUnknownCodes(t *testing.T) {
 	}
 }
 
+func TestStaffCanReadTrackingWithoutWarehouseMembership(t *testing.T) {
+	otherWarehouse := 3
+	for _, tc := range []struct {
+		name        string
+		warehouseID *int
+	}{
+		{"no current warehouse", nil},
+		{"different warehouse", &otherWarehouse},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, stock, _, tx := setupUC01()
+			store := &parcelStore{uc01Shipments: uc01Shipments{
+				shipment: domain.Shipment{ID: 70, TrackingCode: "CP-42", StatusID: 2, CurrentWarehouseID: tc.warehouseID},
+				events:   []domain.ShipmentTrackingEvent{{ID: 42, StatusID: 1}},
+			}}
+			uc := NewShipmentUsecase(store, stock, tx)
+			got, err := uc.GetShipmentByTrackingCode(t.Context(), uc01Staff, "CP-42")
+			if err != nil || got.TrackingCode != "CP-42" || got.CurrentStatus != "IN_TRANSIT" ||
+				len(got.Events) != 1 || got.Events[0].EventID != 42 || got.Events[0].StatusCode != "CREATED" {
+				t.Fatalf("staff tracking: %+v, %v", got, err)
+			}
+		})
+	}
+}
+
 var uc01ShipmentCodes = []string{"", "CREATED", "IN_TRANSIT", "OUT_FOR_DELIVERY", "DELIVERED", "RETURNED", "DELIVERY_FAILED", "CANCELLED"}
 
 func (r *uc01Shipments) Create(_ context.Context, s *domain.Shipment) error {

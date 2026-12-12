@@ -1,5 +1,6 @@
 ﻿export type Decimal = number | string;
 export type PaymentMethod = "CASH" | "VNPAY";
+export type ShippingPayer = "SENDER" | "RECIPIENT";
 export type GpsAvailability =
   | "AVAILABLE" | "STALE" | "NOT_SYNCED" | "NOT_ASSIGNED"
   | "NOT_IN_TRANSIT" | "NO_LOCATION" | "COMPLETED" | "UNAVAILABLE";
@@ -34,6 +35,9 @@ export interface Contact {
   name: string;
   phone: string;
   address: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  addressNote?: string | null;
 }
 export interface Parcel {
   weightKg: Decimal;
@@ -56,17 +60,24 @@ export interface CreateShipmentRequest {
   pickupMethod: PickupMethod;
   dropOffWarehouseId?: number | null;
   paymentMethod: PaymentMethod;
+  shippingPayer: ShippingPayer;
+  codAmount: Decimal;
   confirmedFee: Decimal;
   note?: string;
 }
-export interface ShipmentCreated {
+interface ShipmentAmounts {
+  shippingPayer?: ShippingPayer;
+  codAmount?: Decimal;
+  recipientCollectAmount?: Decimal;
+}
+export interface ShipmentCreated extends ShipmentAmounts {
   shipmentId: number;
   trackingCode: string;
   shippingFee: Decimal;
   paymentMethod: PaymentMethod;
   syncStatus: SyncStatus;
 }
-export interface ShipmentSummary {
+export interface ShipmentSummary extends ShipmentAmounts {
   shipmentId: number;
   trackingCode: string;
   recipientName: string;
@@ -99,26 +110,27 @@ export interface ShipmentFilters {
   createdFrom?: string;
   createdBefore?: string;
 }
+export interface ShipmentSnapshot extends ShipmentAmounts {
+  shipmentId: number;
+  trackingCode: string;
+  sender: Contact;
+  recipient: Contact;
+  parcel: Parcel;
+  items: (ShipmentItem & { itemId: number })[];
+  shippingFee: Decimal;
+  paymentMethod: PaymentMethod;
+  pickupMethod: PickupMethod;
+  dropOffWarehouseId: number | null;
+  creationChannel: "ONLINE" | "COUNTER";
+  note: string | null;
+  createdAt: string;
+  syncStatus: SyncStatus;
+  cancellationStatus: CancellationStatus;
+  cancelReason: string | null;
+  cancelledAt: string | null;
+}
 export interface ShipmentDetail {
-  shipment: {
-    shipmentId: number;
-    trackingCode: string;
-    sender: Contact;
-    recipient: Contact;
-    parcel: Parcel;
-    items: (ShipmentItem & { itemId: number })[];
-    shippingFee: Decimal;
-    paymentMethod: PaymentMethod;
-    pickupMethod: PickupMethod;
-    dropOffWarehouseId: number | null;
-    creationChannel: "ONLINE" | "COUNTER";
-    note: string | null;
-    createdAt: string;
-    syncStatus: SyncStatus;
-    cancellationStatus: CancellationStatus;
-    cancelReason: string | null;
-    cancelledAt: string | null;
-  };
+  shipment: ShipmentSnapshot;
   tracking: {
     availability: "NOT_READY" | "AVAILABLE" | "UNAVAILABLE";
     sourceStatus: string | null;

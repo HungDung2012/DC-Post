@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -9,12 +10,103 @@ import (
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"shipment-admin/backend/internal/database"
 	"shipment-admin/backend/internal/middleware"
 	"shipment-admin/backend/internal/models"
 )
 
 var staffRoles = []string{"Admin", "Shipper", "WarehouseStaff"}
+
+const invalidPhoneMessage = "Số điện thoại không hợp lệ (chỉ gồm 9 đến 15 chữ số)"
+
+var (
+	phonePattern                 = regexp.MustCompile(`^[0-9]{9,15}$`)
+	errLastActiveAdmin           = errors.New("Không thể khóa, xóa hoặc gỡ quyền Quản trị viên cuối cùng đang hoạt động")
+	errShipperHasOrders          = errors.New("Không thể khóa Shipper khi còn vận đơn chưa hoàn tất")
+	errShipperLookup             = errors.New("Không thể kiểm tra vận đơn đang được phân công")
+	errStaffOpenAssignments      = errors.New("Không thể xóa nhân viên khi còn vận đơn chưa hoàn tất. Vui lòng hoàn tất hoặc xử lý các đơn đang giao trước")
+	errStaffWarehouseAssignments = errors.New("Không thể xóa nhân viên khi vẫn đang được phân công vào kho. Vui lòng gỡ nhân viên khỏi kho trước")
+)
+
+func isValidPhone(value string, required bool) bool {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return !required
+	}
+	return phonePattern.MatchString(value)
+}
+
+func activeAdmins(tx *gorm.DB) *gorm.DB {
+	return tx.Model(&models.User{}).Where("staff_accounts.status = ?", "active").Where(`EXISTS (
+		SELECT 1 FROM staff_account_roles ur JOIN staff_roles r ON r.role_id = ur.role_id
+		WHERE ur.user_id = staff_accounts.user_id AND r.role_name = ?
+	)`, "Admin")
+}
+
+func isActiveAdmin(user *models.User) bool {
+	return user.Status == "active" && hasRole(roleNames(user.Roles), "Admin")
+}
+
+func isLastActiveAdmin(tx *gorm.DB, user *models.User) (bool, error) {
+	if !isActiveAdmin(user) {
+		return false, nil
+	}
+	var otherAdmins int64
+	err := activeAdmins(tx).Where("staff_accounts.user_id <> ?", user.UserID).Count(&otherAdmins).Error
+	return otherAdmins == 0, err
+}
+
+func loadStaffForChange(tx *gorm.DB, id uint) (models.User, error) {
+	var user models.User
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Preload("Roles").First(&user, id).Error
+	return user, err
+}
+
+func protectLastAdmin(tx *gorm.DB, user *models.User) error {
+	if !isActiveAdmin(user) {
+		return nil
+	}
+	// Serialize reductions in the active Admin count across server instances.
+	var adminRole models.Role
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("role_name = ?", "Admin").Take(&adminRole).Error; err != nil {
+		return err
+	}
+	last, err := isLastActiveAdmin(tx, user)
+	if err != nil {
+		return err
+	}
+	if last {
+		return errLastActiveAdmin
+	}
+	return nil
+}
+
+func checkShipperDeactivation(tx *gorm.DB, userID uint) error {
+	hasOpen, err := hasOpenShipperAssignments(tx, userID)
+	if err != nil {
+		return errShipperLookup
+	}
+	if hasOpen {
+		return errShipperHasOrders
+	}
+	return nil
+}
+
+func staffChangeError(c *gin.Context, err error, fallbackStatus int, fallbackMessage string) {
+	switch {
+	case errors.Is(err, errLastActiveAdmin):
+		bad(c, 409, errLastActiveAdmin.Error())
+	case errors.Is(err, errShipperHasOrders):
+		bad(c, 400, errShipperHasOrders.Error())
+	case errors.Is(err, errShipperLookup):
+		bad(c, 500, errShipperLookup.Error())
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		bad(c, 404, "Không tìm thấy tài khoản")
+	default:
+		bad(c, fallbackStatus, fallbackMessage)
+	}
+}
 
 func bad(c *gin.Context, status int, message string) { c.JSON(status, gin.H{"message": message}) }
 func db() *gorm.DB                                   { return database.DB }
@@ -137,6 +229,16 @@ func Login(c *gin.Context) {
 		"phone": user.Phone, "address": user.Address, "roles": user.Roles, "status": user.Status,
 	}})
 }
+func Logout(c *gin.Context) {
+	if slices.Contains(c.GetStringSlice("roles"), "Shipper") {
+		if err := stopShipperLocation(c.Request.Context(), c.GetUint("user_id")); err != nil {
+			bad(c, 503, "Chưa thể dừng chia sẻ vị trí. Vui lòng thử lại sau.")
+			return
+		}
+	}
+	c.JSON(200, gin.H{"message": "Đã đăng xuất"})
+}
+
 func Me(c *gin.Context) {
 	id := c.GetUint("user_id")
 	var user models.User
@@ -157,13 +259,72 @@ func ListRoles(c *gin.Context) {
 }
 
 type UserInput struct {
-	FullName string   `json:"full_name" binding:"required"`
-	Email    string   `json:"email" binding:"required,email"`
-	Phone    string   `json:"phone"`
-	Password string   `json:"password"`
-	Address  string   `json:"address"`
-	Status   string   `json:"status" binding:"omitempty,oneof=active inactive"`
-	Roles    []string `json:"roles"`
+	FullName       string   `json:"full_name" binding:"required"`
+	Email          string   `json:"email" binding:"required,email"`
+	Phone          string   `json:"phone"`
+	Password       string   `json:"password"`
+	Address        string   `json:"address"`
+	Status         string   `json:"status" binding:"omitempty,oneof=active inactive"`
+	Roles          []string `json:"roles"`
+	Area           string   `json:"area"`
+	VehiclePlate   string   `json:"vehicle_plate"`
+	IdentityNumber string   `json:"identity_number" binding:"max=20"`
+	Notes          string   `json:"notes"`
+}
+
+func (input UserInput) shipperProfile(userID uint) models.Shipper {
+	return models.Shipper{
+		UserID: userID, Area: strings.TrimSpace(input.Area), VehiclePlate: strings.TrimSpace(input.VehiclePlate),
+		IdentityNumber: strings.TrimSpace(input.IdentityNumber), Notes: strings.TrimSpace(input.Notes),
+	}
+}
+
+type updateUserInput struct {
+	UserInput
+	Area           *string `json:"area"`
+	VehiclePlate   *string `json:"vehicle_plate"`
+	IdentityNumber *string `json:"identity_number" binding:"omitempty,max=20"`
+	Notes          *string `json:"notes"`
+}
+
+func trimmedProfileValue(input *string, existing string) string {
+	if input == nil {
+		return existing
+	}
+	return strings.TrimSpace(*input)
+}
+
+func saveUserShipperProfile(tx *gorm.DB, userID uint, input updateUserInput) error {
+	var existing models.Shipper
+	err := tx.Unscoped().Where("user_id = ?", userID).First(&existing).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	existing.UserID = userID
+	existing.Area = trimmedProfileValue(input.Area, existing.Area)
+	existing.VehiclePlate = trimmedProfileValue(input.VehiclePlate, existing.VehiclePlate)
+	existing.IdentityNumber = trimmedProfileValue(input.IdentityNumber, existing.IdentityNumber)
+	existing.Notes = trimmedProfileValue(input.Notes, existing.Notes)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return tx.Create(&existing).Error
+	}
+	fields := map[string]interface{}{
+		"area": existing.Area, "vehicle_plate": existing.VehiclePlate,
+		"identity_number": existing.IdentityNumber, "notes": existing.Notes,
+	}
+	if existing.DeletedAt.Valid {
+		fields["deleted_at"] = nil
+	}
+	return tx.Unscoped().Model(&existing).Updates(fields).Error
+}
+
+type staffListItem struct {
+	models.User
+	Area           string `json:"area"`
+	VehiclePlate   string `json:"vehicle_plate"`
+	IdentityNumber string `json:"identity_number"`
+	Notes          string `json:"notes"`
+	IsLastAdmin    bool   `json:"is_last_admin"`
 }
 
 func ListUsers(c *gin.Context) {
@@ -197,7 +358,39 @@ func ListUsers(c *gin.Context) {
 		bad(c, 500, "Không thể tải danh sách tài khoản")
 		return
 	}
-	c.JSON(200, gin.H{"data": users, "pagination": gin.H{"page": page, "limit": limit, "total": total}})
+	var activeAdminCount int64
+	if err := activeAdmins(db()).Count(&activeAdminCount).Error; err != nil {
+		bad(c, 500, "Không thể đếm tài khoản Quản trị viên đang hoạt động")
+		return
+	}
+	profiles := make(map[uint]models.Shipper, len(users))
+	if len(users) > 0 {
+		ids := make([]uint, 0, len(users))
+		for _, user := range users {
+			ids = append(ids, user.UserID)
+		}
+		var shippers []models.Shipper
+		if err := db().Where("user_id IN ?", ids).Find(&shippers).Error; err != nil {
+			bad(c, 500, "Không thể tải hồ sơ nhân viên vận chuyển")
+			return
+		}
+		for _, shipper := range shippers {
+			profiles[shipper.UserID] = shipper
+		}
+	}
+	items := make([]staffListItem, 0, len(users))
+	for _, user := range users {
+		profile := profiles[user.UserID]
+		items = append(items, staffListItem{
+			User: user, Area: profile.Area, VehiclePlate: profile.VehiclePlate,
+			IdentityNumber: profile.IdentityNumber, Notes: profile.Notes,
+			IsLastAdmin: activeAdminCount == 1 && isActiveAdmin(&user),
+		})
+	}
+	c.JSON(200, gin.H{
+		"data": items, "pagination": gin.H{"page": page, "limit": limit, "total": total},
+		"active_admin_count": activeAdminCount,
+	})
 }
 func CreateUser(c *gin.Context) {
 	var input UserInput
@@ -207,6 +400,10 @@ func CreateUser(c *gin.Context) {
 	}
 	if !isGmailAddress(input.Email) {
 		bad(c, 400, "Email tài khoản phải sử dụng địa chỉ @gmail.com")
+		return
+	}
+	if !isValidPhone(input.Phone, false) {
+		bad(c, 400, invalidPhoneMessage)
 		return
 	}
 	if len(input.Password) < 8 {
@@ -222,10 +419,16 @@ func CreateUser(c *gin.Context) {
 	if status == "" {
 		status = "active"
 	}
-	user := models.User{FullName: input.FullName, Email: strings.ToLower(strings.TrimSpace(input.Email)), Phone: input.Phone, Password: hash, Address: input.Address, Status: status}
-	err = db().Transaction(func(tx *gorm.DB) error {
+	user := models.User{FullName: input.FullName, Email: strings.ToLower(strings.TrimSpace(input.Email)), Phone: strings.TrimSpace(input.Phone), Password: hash, Address: input.Address, Status: status}
+	err = db().WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&user).Error; err != nil {
 			return err
+		}
+		if hasRole(input.Roles, "Shipper") {
+			profile := input.shipperProfile(user.UserID)
+			if err := tx.Create(&profile).Error; err != nil {
+				return err
+			}
 		}
 		return assignRoles(tx, &user, input.Roles)
 	})
@@ -241,7 +444,7 @@ func UpdateUser(c *gin.Context) {
 	if !ok {
 		return
 	}
-	var input UserInput
+	var input updateUserInput
 	if err := c.ShouldBindJSON(&input); err != nil {
 		bad(c, 400, "Dữ liệu cập nhật chưa hợp lệ")
 		return
@@ -250,28 +453,33 @@ func UpdateUser(c *gin.Context) {
 		bad(c, 400, "Email tài khoản phải sử dụng địa chỉ @gmail.com")
 		return
 	}
-	if id == c.GetUint("user_id") && (input.Status == "inactive" || (input.Roles != nil && !hasRole(input.Roles, "Admin"))) {
+	if !isValidPhone(input.Phone, false) {
+		bad(c, 400, invalidPhoneMessage)
+		return
+	}
+	removingAdmin := input.Status == "inactive" || (input.Roles != nil && !hasRole(input.Roles, "Admin"))
+	if id == c.GetUint("user_id") && removingAdmin {
 		bad(c, 400, "Không thể tự khóa hoặc thu hồi quyền Admin của chính mình")
 		return
 	}
 	var user models.User
-	if err := db().Preload("Roles").First(&user, id).Error; err != nil {
-		bad(c, 404, "Không tìm thấy tài khoản")
-		return
-	}
-	if input.Status == "inactive" && hasRole(roleNames(user.Roles), "Shipper") {
-		hasOpen, err := hasOpenShipperAssignments(db(), id)
+	err := db().WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		var err error
+		user, err = loadStaffForChange(tx, id)
 		if err != nil {
-			bad(c, 500, "Không thể kiểm tra vận đơn đang được phân công")
-			return
+			return err
 		}
-		if hasOpen {
-			bad(c, 400, "Không thể khóa Shipper khi còn vận đơn chưa hoàn tất")
-			return
+		if removingAdmin {
+			if err := protectLastAdmin(tx, &user); err != nil {
+				return err
+			}
 		}
-	}
-	err := db().Transaction(func(tx *gorm.DB) error {
-		updates := map[string]interface{}{"full_name": input.FullName, "email": strings.ToLower(strings.TrimSpace(input.Email)), "phone": input.Phone, "address": input.Address}
+		if input.Status == "inactive" && hasRole(roleNames(user.Roles), "Shipper") {
+			if err := checkShipperDeactivation(tx, id); err != nil {
+				return err
+			}
+		}
+		updates := map[string]interface{}{"full_name": input.FullName, "email": strings.ToLower(strings.TrimSpace(input.Email)), "phone": strings.TrimSpace(input.Phone), "address": input.Address}
 		if input.Status != "" {
 			updates["status"] = input.Status
 		}
@@ -285,16 +493,28 @@ func UpdateUser(c *gin.Context) {
 			}
 			updates["password"] = hash
 		}
-		if err := tx.Model(&user).Updates(updates).Error; err != nil {
+		if err := tx.Model(&user).Omit(clause.Associations).Updates(updates).Error; err != nil {
 			return err
 		}
-		if input.Roles != nil {
-			return assignRoles(tx, &user, input.Roles)
+		if input.Roles == nil {
+			return nil
+		}
+		keepsShipper := hasRole(input.Roles, "Shipper")
+		if keepsShipper {
+			if err := saveUserShipperProfile(tx, id, input); err != nil {
+				return err
+			}
+		}
+		if err := assignRoles(tx, &user, input.Roles); err != nil {
+			return err
+		}
+		if !keepsShipper {
+			return tx.Where("user_id = ?", id).Delete(&models.Shipper{}).Error
 		}
 		return nil
 	})
 	if err != nil {
-		bad(c, 400, "Không thể cập nhật. Kiểm tra dữ liệu, email, số điện thoại và vai trò.")
+		staffChangeError(c, err, 400, "Không thể cập nhật. Kiểm tra dữ liệu, email, số điện thoại và vai trò.")
 		return
 	}
 	db().Preload("Roles").First(&user, id)
@@ -316,30 +536,92 @@ func UpdateUserStatus(c *gin.Context) {
 		bad(c, 400, "Không thể tự khóa tài khoản đang đăng nhập")
 		return
 	}
-	if input.Status == "inactive" {
-		var account models.User
-		if err := db().Preload("Roles").First(&account, id).Error; err == nil && hasRole(roleNames(account.Roles), "Shipper") {
-			hasOpen, err := hasOpenShipperAssignments(db(), id)
-			if err != nil {
-				bad(c, 500, "Không thể kiểm tra vận đơn đang được phân công")
-				return
+	err := db().WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		inactive := input.Status == "inactive"
+		user, err := loadStaffForChange(tx, id)
+		if err != nil {
+			return err
+		}
+		if inactive {
+			if err := protectLastAdmin(tx, &user); err != nil {
+				return err
 			}
-			if hasOpen {
-				bad(c, 400, "Không thể khóa Shipper khi còn vận đơn chưa hoàn tất")
-				return
+			if hasRole(roleNames(user.Roles), "Shipper") {
+				if err := checkShipperDeactivation(tx, id); err != nil {
+					return err
+				}
 			}
 		}
-	}
-	result := db().Model(&models.User{}).Where("user_id = ?", id).Update("status", input.Status)
-	if result.Error != nil {
-		bad(c, 500, "Không thể cập nhật trạng thái")
-		return
-	}
-	if result.RowsAffected == 0 {
-		bad(c, 404, "Không tìm thấy tài khoản")
+		return tx.Model(&user).Omit(clause.Associations).Update("status", input.Status).Error
+	})
+	if err != nil {
+		staffChangeError(c, err, 500, "Không thể cập nhật trạng thái")
 		return
 	}
 	c.JSON(200, gin.H{"message": "Cập nhật trạng thái tài khoản thành công"})
+}
+
+func DeleteUser(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+	if id == c.GetUint("user_id") {
+		bad(c, 400, "Không thể tự xóa tài khoản đang đăng nhập")
+		return
+	}
+	message := "Đã xóa tài khoản nhân viên"
+	err := db().WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		user, err := loadStaffForChange(tx, id)
+		if err != nil {
+			return err
+		}
+		if err := protectLastAdmin(tx, &user); err != nil {
+			return err
+		}
+		refs, err := warehouseReferences(tx.Statement.Context, id)
+		if err != nil {
+			return errShipperLookup
+		}
+		if refs.OpenAssignments > 0 {
+			return errStaffOpenAssignments
+		}
+		if refs.WarehouseAssignments > 0 {
+			return errStaffWarehouseAssignments
+		}
+		if err := tx.Model(&user).Association("Roles").Clear(); err != nil {
+			return err
+		}
+		if !refs.HasHistory {
+			if err := tx.Unscoped().Where("user_id = ?", id).Delete(&models.Shipper{}).Error; err != nil {
+				return err
+			}
+			return tx.Delete(&user).Error
+		}
+		if err := tx.Unscoped().Model(&models.Shipper{}).Where("user_id = ?", id).Updates(map[string]interface{}{
+			"area": "", "vehicle_plate": "", "identity_number": "", "notes": "",
+		}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", id).Delete(&models.Shipper{}).Error; err != nil {
+			return err
+		}
+		message = "Đã lưu trữ tài khoản nhân viên và giữ lịch sử vận đơn"
+		return tx.Model(&user).Updates(map[string]interface{}{
+			"status": "inactive", "email": "archived-user-" + strconv.FormatUint(uint64(id), 10) + "@deleted.invalid",
+			"phone": "", "address": "",
+		}).Error
+	})
+	switch {
+	case err == nil:
+		c.JSON(200, gin.H{"message": message})
+	case errors.Is(err, errLastActiveAdmin):
+		bad(c, 409, "Không thể xóa tài khoản Quản trị viên cuối cùng đang hoạt động")
+	case errors.Is(err, errStaffOpenAssignments), errors.Is(err, errStaffWarehouseAssignments):
+		bad(c, 409, err.Error())
+	default:
+		staffChangeError(c, err, 500, "Không thể xóa tài khoản nhân viên")
+	}
 }
 
 type ShipperInput struct {
@@ -377,15 +659,52 @@ func shipperDTO(s models.Shipper) ShipperDTO {
 	}
 }
 func ListShippers(c *gin.Context) {
+	listShippers(c, false)
+}
+
+func ListStaffShippers(c *gin.Context) {
+	listShippers(c, true)
+}
+
+func activeShippers(query *gorm.DB) *gorm.DB {
+	return query.Joins("JOIN staff_accounts ON staff_accounts.user_id = shippers.user_id").
+		Where("staff_accounts.status = ?", "active").
+		Where(`EXISTS (SELECT 1 FROM staff_account_roles
+			JOIN staff_roles ON staff_roles.role_id = staff_account_roles.role_id
+			WHERE staff_account_roles.user_id = shippers.user_id AND staff_roles.role_name = ?)`, "Shipper")
+}
+
+func listShippers(c *gin.Context, activeOnly bool) {
 	var rows []models.Shipper
 	q := strings.TrimSpace(c.Query("q"))
-	query := db().Preload("User")
+	query := db().WithContext(c.Request.Context()).Preload("User")
+	if activeOnly {
+		query = activeShippers(query)
+	} else if q != "" {
+		query = query.Joins("JOIN staff_accounts ON staff_accounts.user_id = shippers.user_id")
+	}
 	if q != "" {
 		like := "%" + q + "%"
-		query = query.Joins("JOIN staff_accounts ON staff_accounts.user_id = shippers.user_id").Where("staff_accounts.full_name ILIKE ? OR staff_accounts.email ILIKE ? OR staff_accounts.phone ILIKE ? OR shippers.area ILIKE ?", like, like, like, like)
+		query = query.Where("(staff_accounts.full_name ILIKE ? OR staff_accounts.email ILIKE ? OR staff_accounts.phone ILIKE ? OR shippers.area ILIKE ?)", like, like, like, like)
 	}
 	if err := query.Order("shipper_id DESC").Find(&rows).Error; err != nil {
 		bad(c, 500, "Không thể tải danh sách nhân viên vận chuyển")
+		return
+	}
+	if activeOnly {
+		type staffShipper struct {
+			UserID       uint   `json:"user_id"`
+			FullName     string `json:"full_name"`
+			Area         string `json:"area"`
+			VehiclePlate string `json:"vehicle_plate"`
+			Status       string `json:"status"`
+		}
+		out := make([]staffShipper, 0, len(rows))
+		for _, row := range rows {
+			out = append(out, staffShipper{UserID: row.UserID, FullName: row.User.FullName, Area: row.Area,
+				VehiclePlate: row.VehiclePlate, Status: row.User.Status})
+		}
+		c.JSON(200, gin.H{"data": out})
 		return
 	}
 	out := make([]ShipperDTO, 0, len(rows))
@@ -404,6 +723,10 @@ func CreateShipper(c *gin.Context) {
 		bad(c, 400, "Email nhân viên phải sử dụng địa chỉ @gmail.com")
 		return
 	}
+	if !isValidPhone(in.Phone, false) {
+		bad(c, 400, invalidPhoneMessage)
+		return
+	}
 	if len(in.Password) < 8 {
 		bad(c, 400, "Mật khẩu phải có ít nhất 8 ký tự")
 		return
@@ -419,7 +742,7 @@ func CreateShipper(c *gin.Context) {
 	}
 	var shipper models.Shipper
 	err = db().Transaction(func(tx *gorm.DB) error {
-		u := models.User{FullName: in.FullName, Email: strings.ToLower(strings.TrimSpace(in.Email)), Phone: in.Phone, Password: hash, Address: in.Address, Status: status}
+		u := models.User{FullName: in.FullName, Email: strings.ToLower(strings.TrimSpace(in.Email)), Phone: strings.TrimSpace(in.Phone), Password: hash, Address: in.Address, Status: status}
 		if e := tx.Create(&u).Error; e != nil {
 			return e
 		}
@@ -450,6 +773,10 @@ func UpdateShipper(c *gin.Context) {
 		bad(c, 400, "Email nhân viên phải sử dụng địa chỉ @gmail.com")
 		return
 	}
+	if !isValidPhone(in.Phone, false) {
+		bad(c, 400, invalidPhoneMessage)
+		return
+	}
 	var s models.Shipper
 	if err := db().First(&s, id).Error; err != nil {
 		bad(c, 404, "Không tìm thấy nhân viên vận chuyển")
@@ -459,19 +786,17 @@ func UpdateShipper(c *gin.Context) {
 		bad(c, 400, "Không thể tự khóa tài khoản đang đăng nhập")
 		return
 	}
-	if in.Status == "inactive" {
-		hasOpen, err := hasOpenShipperAssignments(db(), s.UserID)
+	err := db().WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		user, err := lockShipperAccount(tx, &s)
 		if err != nil {
-			bad(c, 500, "Không thể kiểm tra vận đơn đang được phân công")
-			return
+			return err
 		}
-		if hasOpen {
-			bad(c, 400, "Không thể khóa Shipper khi còn vận đơn chưa hoàn tất")
-			return
+		if in.Status == "inactive" {
+			if err := protectShipperAccountDeactivation(tx, &user); err != nil {
+				return err
+			}
 		}
-	}
-	err := db().Transaction(func(tx *gorm.DB) error {
-		updates := map[string]interface{}{"full_name": in.FullName, "email": strings.ToLower(strings.TrimSpace(in.Email)), "phone": in.Phone, "address": in.Address}
+		updates := map[string]interface{}{"full_name": in.FullName, "email": strings.ToLower(strings.TrimSpace(in.Email)), "phone": strings.TrimSpace(in.Phone), "address": in.Address}
 		if in.Status != "" {
 			updates["status"] = in.Status
 		}
@@ -482,18 +807,35 @@ func UpdateShipper(c *gin.Context) {
 			}
 			updates["password"] = h
 		}
-		if e := tx.Model(&models.User{}).Where("user_id = ?", s.UserID).Updates(updates).Error; e != nil {
+		if e := tx.Model(&user).Omit(clause.Associations).Updates(updates).Error; e != nil {
 			return e
 		}
 		return tx.Model(&s).Updates(map[string]interface{}{"area": in.Area, "vehicle_plate": in.VehiclePlate, "identity_number": strings.TrimSpace(in.IdentityNumber), "notes": in.Notes}).Error
 	})
 	if err != nil {
-		bad(c, 400, "Không thể cập nhật nhân viên vận chuyển")
+		staffChangeError(c, err, 400, "Không thể cập nhật nhân viên vận chuyển")
 		return
 	}
 	db().Preload("User").First(&s, id)
 	c.JSON(200, gin.H{"message": "Cập nhật nhân viên vận chuyển thành công", "data": shipperDTO(s)})
 }
+
+func lockShipperAccount(tx *gorm.DB, profile *models.Shipper) (models.User, error) {
+	user, err := loadStaffForChange(tx, profile.UserID)
+	if err != nil {
+		return user, err
+	}
+	err = tx.Where("user_id = ?", user.UserID).First(profile, profile.ShipperID).Error
+	return user, err
+}
+
+func protectShipperAccountDeactivation(tx *gorm.DB, user *models.User) error {
+	if err := protectLastAdmin(tx, user); err != nil {
+		return err
+	}
+	return checkShipperDeactivation(tx, user.UserID)
+}
+
 func UpdateShipperStatus(c *gin.Context) {
 	id, ok := parseID(c)
 	if !ok {
@@ -515,19 +857,20 @@ func UpdateShipperStatus(c *gin.Context) {
 		bad(c, 400, "Không thể tự khóa tài khoản đang đăng nhập")
 		return
 	}
-	if in.Status == "inactive" {
-		hasOpen, err := hasOpenShipperAssignments(db(), s.UserID)
+	err := db().WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		user, err := lockShipperAccount(tx, &s)
 		if err != nil {
-			bad(c, 500, "Không thể kiểm tra vận đơn đang được phân công")
-			return
+			return err
 		}
-		if hasOpen {
-			bad(c, 400, "Không thể khóa Shipper khi còn vận đơn chưa hoàn tất")
-			return
+		if in.Status == "inactive" {
+			if err := protectShipperAccountDeactivation(tx, &user); err != nil {
+				return err
+			}
 		}
-	}
-	if err := db().Model(&models.User{}).Where("user_id = ?", s.UserID).Update("status", in.Status).Error; err != nil {
-		bad(c, 500, "Không thể cập nhật trạng thái")
+		return tx.Model(&user).Omit(clause.Associations).Update("status", in.Status).Error
+	})
+	if err != nil {
+		staffChangeError(c, err, 500, "Không thể cập nhật trạng thái")
 		return
 	}
 	c.JSON(200, gin.H{"message": "Cập nhật trạng thái nhân viên vận chuyển thành công"})
@@ -544,14 +887,14 @@ func DeleteShipper(c *gin.Context) {
 	}
 
 	message := "Đã xóa nhân viên vận chuyển thành công"
-	err := db().Transaction(func(tx *gorm.DB) error {
+	err := db().WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		var shipper models.Shipper
 		if err := tx.First(&shipper, id).Error; err != nil {
 			return err
 		}
 
-		var user models.User
-		if err := tx.Preload("Roles").First(&user, shipper.UserID).Error; err != nil {
+		user, err := lockShipperAccount(tx, &shipper)
+		if err != nil {
 			return err
 		}
 		roles := roleNames(user.Roles)
@@ -567,7 +910,10 @@ func DeleteShipper(c *gin.Context) {
 		}
 
 		if refs.OpenAssignments > 0 {
-			return errors.New("Không thể xóa nhân viên khi còn vận đơn chưa hoàn tất. Vui lòng hoàn tất hoặc xử lý các đơn đang giao trước")
+			return errStaffOpenAssignments
+		}
+		if refs.WarehouseAssignments > 0 && !isAdmin && !isWarehouseStaff {
+			return errStaffWarehouseAssignments
 		}
 
 		hasHistory := refs.HasHistory
@@ -631,7 +977,7 @@ func DeleteShipper(c *gin.Context) {
 			bad(c, 404, "Không tìm thấy nhân viên vận chuyển")
 			return
 		}
-		if strings.Contains(err.Error(), "vận đơn chưa hoàn tất") {
+		if errors.Is(err, errStaffOpenAssignments) || errors.Is(err, errStaffWarehouseAssignments) {
 			bad(c, 409, err.Error())
 			return
 		}

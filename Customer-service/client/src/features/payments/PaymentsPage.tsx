@@ -100,7 +100,7 @@ export function PaymentsPage() {
                 }}
               >
                 <option value="">Tất cả</option>
-                <option value="VNPAY">VNPay Sandbox</option>
+                <option value="VNPAY">VNPay</option>
                 <option value="CASH">Tiền mặt</option>
               </select>
             </label>

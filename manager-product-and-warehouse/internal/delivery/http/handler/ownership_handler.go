@@ -2,12 +2,14 @@ package handler
 
 import (
 	"context"
+	"net/http"
+	"strconv"
+
 	"dc-post/manager-product-and-warehouse/internal/delivery/http/middleware"
+	"dc-post/manager-product-and-warehouse/internal/dto"
 	"dc-post/manager-product-and-warehouse/internal/usecase"
 	"dc-post/manager-product-and-warehouse/pkg/apperror"
 	"github.com/gin-gonic/gin"
-	"net/http"
-	"strconv"
 )
 
 type OwnershipService interface {
@@ -16,6 +18,17 @@ type OwnershipService interface {
 	ListAssignments(context.Context, int, int, int, string, string) (usecase.ParcelPage, error)
 	UpdateAssignmentStatus(context.Context, int, int, usecase.AssignmentStatusRequest) (*usecase.Operation, error)
 	GetShipperReferences(context.Context, int) (usecase.ShipperReferences, error)
+}
+
+type parcelAssignmentService interface {
+	AutoAssignCustomerParcel(context.Context, usecase.Actor, string) (*usecase.Operation, error)
+	ManualAssignCustomerParcel(context.Context, usecase.Actor, string, dto.AssignCustomerParcelShipperReq) (*usecase.Operation, error)
+	AcceptShipperOffer(context.Context, int, int) (*usecase.Operation, error)
+	DeclineShipperOffer(context.Context, int, int, string) (*usecase.Operation, error)
+}
+
+type parcelAssignmentFilter interface {
+	ListCustomerParcelsFiltered(context.Context, usecase.Actor, int, int, string, string, string) (usecase.ParcelPage, error)
 }
 
 func (h *ShipmentHandler) ownership(c *gin.Context) OwnershipService {
@@ -43,8 +56,81 @@ func (h *ShipmentHandler) ListCustomerParcels(c *gin.Context) {
 		invalidRequest(c)
 		return
 	}
+	status, assignment := c.Query("status"), c.Query("assignment_status")
+	if status != "" || assignment != "" {
+		filter, ok := service.(parcelAssignmentFilter)
+		if !ok {
+			respond(c, nil, apperror.ErrInternalServer, http.StatusInternalServerError, "")
+			return
+		}
+		result, err := filter.ListCustomerParcelsFiltered(c.Request.Context(), middleware.ActorFromContext(c), page, limit, c.Query("q"), status, assignment)
+		respond(c, result, err, http.StatusOK, "OK")
+		return
+	}
 	result, err := service.ListCustomerParcels(c.Request.Context(), middleware.ActorFromContext(c), page, limit, c.Query("q"))
 	respond(c, result, err, http.StatusOK, "OK")
+}
+
+func (h *ShipmentHandler) parcelAssignment(c *gin.Context) parcelAssignmentService {
+	c.Header("Cache-Control", "no-store")
+	service, ok := h.service.(parcelAssignmentService)
+	if !ok {
+		respond(c, nil, apperror.ErrInternalServer, http.StatusInternalServerError, "")
+		return nil
+	}
+	return service
+}
+
+func (h *ShipmentHandler) AutoAssignCustomerParcel(c *gin.Context) {
+	if service := h.parcelAssignment(c); service != nil {
+		result, err := service.AutoAssignCustomerParcel(c.Request.Context(), middleware.ActorFromContext(c), c.Param("tracking_code"))
+		respond(c, result, err, http.StatusOK, "OK")
+	}
+}
+
+func (h *ShipmentHandler) ManualAssignCustomerParcel(c *gin.Context) {
+	var req dto.AssignCustomerParcelShipperReq
+	if !bindJSON(c, &req) {
+		return
+	}
+	if service := h.parcelAssignment(c); service != nil {
+		result, err := service.ManualAssignCustomerParcel(c.Request.Context(), middleware.ActorFromContext(c), c.Param("tracking_code"), req)
+		respond(c, result, err, http.StatusOK, "OK")
+	}
+}
+
+func (h *ShipmentHandler) AcceptShipperOffer(c *gin.Context) {
+	h.respondToOffer(c, false)
+}
+
+func (h *ShipmentHandler) DeclineShipperOffer(c *gin.Context) {
+	h.respondToOffer(c, true)
+}
+
+func (h *ShipmentHandler) respondToOffer(c *gin.Context, decline bool) {
+	staffID, ok := pathID(c, "staff_id")
+	if !ok {
+		return
+	}
+	shipmentID, ok := pathID(c, "shipment_id")
+	if !ok {
+		return
+	}
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if decline && !decodeJSON(c, &req, true) {
+		return
+	}
+	if service := h.parcelAssignment(c); service != nil {
+		if decline {
+			result, err := service.DeclineShipperOffer(c.Request.Context(), staffID, shipmentID, req.Reason)
+			respond(c, result, err, http.StatusOK, "OK")
+			return
+		}
+		result, err := service.AcceptShipperOffer(c.Request.Context(), staffID, shipmentID)
+		respond(c, result, err, http.StatusOK, "OK")
+	}
 }
 func (h *ShipmentHandler) GetCustomerParcel(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")

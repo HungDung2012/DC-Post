@@ -1,6 +1,7 @@
 import type { Content, TableCell, TDocumentDefinitions } from "pdfmake/interfaces";
 import type { ShipmentDetail } from "./types";
 import { declaredTotal } from "./schemas.ts";
+import { recipientCollectTotal, shippingPayerLabel } from "./workflow.ts";
 
 export type ReceiptShipment = ShipmentDetail["shipment"];
 
@@ -13,6 +14,10 @@ export function receiptInfo(shipment: ReceiptShipment) {
       dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh",
     }).format(new Date(shipment.createdAt)),
     shippingFee: currency(shipment.shippingFee),
+    shippingPayer: shippingPayerLabel(shipment.shippingPayer),
+    codAmount: currency(shipment.codAmount ?? 0),
+    recipientCollectAmount: currency(shipment.recipientCollectAmount ??
+      recipientCollectTotal(shipment.shippingFee, shipment.shippingPayer, shipment.codAmount)),
     declaredValue: currency(declaredTotal(shipment.items)),
     payment: shipment.paymentMethod === "VNPAY" ? "VNPay" : "Tiền mặt",
     pickup: shipment.pickupMethod === "DROP_OFF" ? "Gửi tại bưu cục" : "Lấy hàng tận nơi",
@@ -99,6 +104,9 @@ export function receiptDocument(shipment: ReceiptShipment, qr: string): TDocumen
         table: { widths: ["*", "auto"], body: [
           [{ text: "Tổng giá trị khai báo", style: "muted" }, { text: info.declaredValue, alignment: "right" }],
           [{ text: "Tổng phí vận chuyển", bold: true }, { text: info.shippingFee, bold: true, alignment: "right" }],
+          [{ text: "Người trả cước" }, { text: info.shippingPayer, alignment: "right" }],
+          [{ text: "Tiền thu hộ (COD)" }, { text: info.codAmount, alignment: "right" }],
+          [{ text: "Tổng tiền thu người nhận", bold: true }, { text: info.recipientCollectAmount, bold: true, alignment: "right" }],
         ] }, layout: "noBorders", margin: [0, 12, 0, 8],
       },
       { text: "Giá trị khai báo không cộng vào phí vận chuyển.", style: "muted" },

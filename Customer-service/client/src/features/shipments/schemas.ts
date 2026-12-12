@@ -32,6 +32,13 @@ export const contactSchema = z.object({
       "Số điện thoại gồm 10–11 chữ số, bắt đầu bằng 0.",
     ),
   address: text(500),
+  latitude: z.number().min(-90).max(90).nullish(),
+  longitude: z.number().min(-180).max(180).nullish(),
+  addressNote: z.string().trim().max(500, "Tối đa 500 ký tự.").nullish(),
+}).superRefine((contact, context) => {
+  if ((contact.latitude == null) !== (contact.longitude == null)) {
+    context.addIssue({ code: "custom", path: ["latitude"], message: "Cần cung cấp cả vĩ độ và kinh độ." });
+  }
 });
 export const shipmentSchema = z.object({
   sender: contactSchema,
@@ -60,6 +67,9 @@ export const shipmentSchema = z.object({
   pickupMethod: z.enum(["HOME_PICKUP", "DROP_OFF"]),
   dropOffWarehouseId: z.number().int().positive().max(2147483647).nullable().optional(),
   paymentMethod: z.enum(["CASH", "VNPAY"]),
+  shippingPayer: z.enum(["SENDER", "RECIPIENT"]).default("SENDER"),
+  hasCod: z.boolean().default(false),
+  codAmount: z.string().trim().default("0"),
   note: z.string().max(16383),
 }).superRefine((shipment, context) => {
   if (shipment.pickupMethod === "DROP_OFF" && shipment.dropOffWarehouseId == null) {
@@ -69,8 +79,23 @@ export const shipmentSchema = z.object({
       message: "Vui lòng chọn bưu cục nhận hàng.",
     });
   }
-});
+  if (shipment.shippingPayer === "RECIPIENT" && shipment.paymentMethod !== "CASH") {
+    context.addIssue({
+      code: "custom",
+      path: ["paymentMethod"],
+      message: "Người nhận phải thanh toán cước bằng tiền mặt khi nhận hàng.",
+    });
+  }
+  if (shipment.hasCod && !/^\d{1,13}$/.test(shipment.codAmount)) {
+    context.addIssue({
+      code: "custom",
+      path: ["codAmount"],
+      message: "Nhập số tiền VND nguyên không âm, tối đa 13 chữ số.",
+    });
+  }
+}).transform((shipment) => ({ ...shipment, codAmount: shipment.hasCod ? shipment.codAmount : "0" }));
 export type ShipmentForm = z.input<typeof shipmentSchema>;
+export type ValidShipmentForm = z.output<typeof shipmentSchema>;
 export const emptyShipment: ShipmentForm = {
   sender: { name: "", phone: "", address: "" },
   recipient: { name: "", phone: "", address: "" },
@@ -81,6 +106,9 @@ export const emptyShipment: ShipmentForm = {
   pickupMethod: "HOME_PICKUP",
   dropOffWarehouseId: null,
   paymentMethod: "CASH",
+  shippingPayer: "SENDER",
+  hasCod: false,
+  codAmount: "0",
   note: "",
 };
 // Values are amounts per line, so quantity must never multiply declaredValue.

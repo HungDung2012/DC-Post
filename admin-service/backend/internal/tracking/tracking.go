@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -55,6 +57,75 @@ func brokers() []string {
 	return out
 }
 
+type topicConn interface {
+	Controller() (kafka.Broker, error)
+	CreateTopics(...kafka.TopicConfig) error
+	Close() error
+}
+
+var dialTopicConn = func(ctx context.Context, address string) (topicConn, error) {
+	dialer := kafka.Dialer{Timeout: 2 * time.Second}
+	return dialer.DialContext(ctx, "tcp", address)
+}
+
+func withTopicConn(ctx context.Context, address string, run func(topicConn) error) error {
+	conn, err := dialTopicConn(ctx, address)
+	if err != nil {
+		return err
+	}
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer func() {
+		if stop() {
+			_ = conn.Close()
+		}
+	}()
+	err = run(conn)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
+}
+
+func EnsureTopics(ctx context.Context, brokerAddrs []string, topics ...string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if len(topics) == 0 {
+		return nil
+	}
+	var controller kafka.Broker
+	discoveryErr := errors.New("no Kafka brokers configured")
+	for _, address := range brokerAddrs {
+		discoveryErr = withTopicConn(ctx, address, func(conn topicConn) error {
+			var err error
+			controller, err = conn.Controller()
+			if err == nil && (controller.Host == "" || controller.Port <= 0) {
+				return errors.New("Kafka broker did not report a controller")
+			}
+			return err
+		})
+		if discoveryErr == nil || ctx.Err() != nil {
+			break
+		}
+	}
+	if discoveryErr != nil {
+		return fmt.Errorf("discover Kafka controller: %w", discoveryErr)
+	}
+	address := net.JoinHostPort(controller.Host, strconv.Itoa(controller.Port))
+	return withTopicConn(ctx, address, func(conn topicConn) error {
+		for _, topic := range topics {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			err := conn.CreateTopics(kafka.TopicConfig{Topic: topic, NumPartitions: 1, ReplicationFactor: 1})
+			if err != nil && !errors.Is(err, kafka.TopicAlreadyExists) {
+				return fmt.Errorf("create Kafka topic %q: %w", topic, err)
+			}
+		}
+		return nil
+	})
+}
+
 var (
 	writerMu sync.Mutex
 	producer *kafka.Writer
@@ -69,6 +140,7 @@ func getProducer() *kafka.Writer {
 			Balancer: &kafka.Hash{}, RequiredAcks: kafka.RequireAll,
 			Async: false, BatchTimeout: 50 * time.Millisecond,
 			ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, MaxAttempts: 3,
+			AllowAutoTopicCreation: true,
 		}
 	}
 	return producer

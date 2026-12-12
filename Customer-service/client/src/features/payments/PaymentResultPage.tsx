@@ -157,7 +157,7 @@ export function PaymentResultPage() {
                     </div>
                     <div>
                       <dt>Phương thức</dt>
-                      <dd>VNPay Sandbox</dd>
+                      <dd>VNPay</dd>
                     </div>
                     <div>
                       <dt>Thời gian tạo</dt>
@@ -186,8 +186,7 @@ export function PaymentResultPage() {
                   </Link>
                 </div>
                 <p className="muted-note">
-                  Đây là giao dịch VNPay Sandbox. Quay lại website không tự xác
-                  nhận thanh toán thành công.
+                  Kết quả thanh toán sẽ hiển thị khi VNPay xác nhận giao dịch.
                 </p>
               </section>
             )}

@@ -42,4 +42,13 @@ test('Admin warehouse bookmarks resolve to the same page in the Admin layout', a
   assert.equal(warehouseAdminRedirect(account('Admin'), '/warehouse'), '/')
   assert.equal(warehouseAdminRedirect(account('Admin', 'WarehouseStaff'), '/warehouse/products'), '/products')
   assert.equal(warehouseAdminRedirect(account('WarehouseStaff'), '/warehouse/products'), undefined)
+  assert.equal(warehouseAdminRedirect(account('Admin'), '/warehouse/parcel-assignment'), '/parcel-assignment')
+  assert.equal(warehouseAdminRedirect(account('WarehouseStaff'), '/warehouse/parcel-assignment'), undefined)
+})
+
+test('the parcel drawer links both staff roles to the assignment page for their layout', async () => {
+  const { parcelAssignmentPath } = await roles()
+  assert.equal(parcelAssignmentPath(account('Admin', 'WarehouseStaff')), '/parcel-assignment')
+  assert.equal(parcelAssignmentPath(account('WarehouseStaff')), '/warehouse/parcel-assignment')
+  assert.equal(parcelAssignmentPath(account('Shipper')), undefined)
 })

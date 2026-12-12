@@ -26,7 +26,7 @@ class MapBoundary extends Component<{ children: ReactNode }, { failed: boolean }
 const messages: Record<GpsAvailability, string> = {
   AVAILABLE: "Vị trí gần nhất của người giao đơn hàng. Tự cập nhật mỗi 15 giây.",
   STALE: "Vị trí này đã hơn 2 phút chưa được cập nhật; có thể không còn là vị trí hiện tại.",
-  NOT_SYNCED: "Vận đơn đang chờ đồng bộ để theo dõi vị trí.",
+  NOT_SYNCED: "Có thể theo dõi vị trí sau khi vận đơn được tiếp nhận.",
   NOT_ASSIGNED: "Vận đơn chưa được gán người giao hàng.",
   NOT_IN_TRANSIT: "Vị trí sẽ hiển thị khi vận đơn đang vận chuyển hoặc đang giao hàng.",
   NO_LOCATION: "Chưa nhận được GPS từ người giao hàng. Hệ thống sẽ tự kiểm tra lại.",

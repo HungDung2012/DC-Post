@@ -45,6 +45,7 @@ func main() {
 	}
 	router := gin.Default()
 	router.GET("/internal/staff/:id", handlers.InternalStaff)
+	router.GET("/internal/shippers/candidates", handlers.InternalShipperCandidates)
 	_ = router.SetTrustedProxies(nil)
 	allowed := strings.Split(getEnv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174"), ",")
 	router.Use(middleware.CORS(allowed))
@@ -54,10 +55,12 @@ func main() {
 	})
 
 	api := router.Group("/api/v1")
+	api.GET("/staff/shippers", middleware.AuthRequired(), middleware.RequireRoles("Admin", "WarehouseStaff"), handlers.ListStaffShippers)
 	api.GET("/internal/shipments/:code/location", handlers.CustomerShipmentLocation)
 	auth := api.Group("/auth")
 	{
 		auth.POST("/login", handlers.Login)
+		auth.POST("/logout", middleware.AuthRequired(), handlers.Logout)
 		auth.GET("/me", middleware.AuthRequired(), handlers.Me)
 	}
 
@@ -69,6 +72,7 @@ func main() {
 		admin.GET("/users", handlers.ListUsers)
 		admin.POST("/users", handlers.CreateUser)
 		admin.PUT("/users/:id", handlers.UpdateUser)
+		admin.DELETE("/users/:id", handlers.DeleteUser)
 		admin.PATCH("/users/:id/status", handlers.UpdateUserStatus)
 
 		admin.GET("/roles", handlers.ListRoles)
@@ -92,9 +96,14 @@ func main() {
 	shipper.Use(middleware.AuthRequired(), middleware.RequireRoles("Shipper"))
 	{
 		shipper.POST("/location", handlers.SubmitShipperLocation)
+		shipper.POST("/location/stop", handlers.StopShipperLocation)
 		shipper.GET("/profile", handlers.GetShipperProfile)
 		shipper.PUT("/profile", handlers.UpdateShipperProfile)
 		shipper.GET("/orders", handlers.ShipperOrders)
+		shipper.GET("/warehouses", handlers.ShipperWarehouses)
+		shipper.POST("/orders/:id/handover-warehouse", handlers.HandoverShipperOrderToWarehouse)
+		shipper.POST("/orders/:id/accept", handlers.AcceptShipperOrder)
+		shipper.POST("/orders/:id/decline", handlers.DeclineShipperOrder)
 		shipper.PATCH("/orders/:id/status", handlers.UpdateShipperOrderStatus)
 	}
 

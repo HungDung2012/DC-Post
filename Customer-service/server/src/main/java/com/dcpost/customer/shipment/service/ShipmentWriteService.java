@@ -35,12 +35,14 @@ public class ShipmentWriteService {
             String scope, String key, String hash, CreateShipmentRequest request, BigDecimal verifiedFee) {
         var sender = request.sender(); var recipient = request.recipient(); var parcel = request.parcel();
         var shipment = new Shipment(customerId, codes.generate(),
-                new Shipment.Contact(sender.name(), sender.phone(), sender.address()),
-                new Shipment.Contact(recipient.name(), recipient.phone(), recipient.address()),
+                new Shipment.Contact(sender.name(), sender.phone(), sender.address(), sender.latitude(),
+                        sender.longitude(), sender.addressNote()),
+                new Shipment.Contact(recipient.name(), recipient.phone(), recipient.address(), recipient.latitude(),
+                        recipient.longitude(), recipient.addressNote()),
                 new Shipment.Parcel(parcel.weightKg(), parcel.lengthCm(), parcel.widthCm(), parcel.heightCm()),
                 verifiedFee, request.pickupMethod(), channel, request.paymentMethod(),
                 request.dropOffWarehouseId(), new Shipment.Creation(scope, key, hash, actorSource, actorId),
-                request.note(), clock.instant());
+                request.note(), clock.instant(), request.shippingPayer(), request.codAmount());
         for (var item : request.items())
             shipment.addItem(item.name(), item.category(), item.quantity(), item.declaredValue(), item.note());
         return ShipmentCreated.from(shipments.saveAndFlush(shipment));

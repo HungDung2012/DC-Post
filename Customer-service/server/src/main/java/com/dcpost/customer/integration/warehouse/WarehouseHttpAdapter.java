@@ -19,9 +19,16 @@ public class WarehouseHttpAdapter implements WarehouseClient {
             var id = location.path("warehouse_id");
             if (!id.isIntegralNumber() || !id.canConvertToInt() || id.intValue() <= 0 || !ids.add(id.intValue()))
                 throw new IntegrationException(IntegrationException.Kind.INVALID_RESPONSE, false);
+            var latitude = location.path("latitude");
+            var longitude = location.path("longitude");
+            boolean hasCoordinates = latitude.isNumber() && longitude.isNumber()
+                    && Math.abs(latitude.doubleValue()) <= 90 && Math.abs(longitude.doubleValue()) <= 180;
             locations.add(new DropOffLocation(Integer.toString(id.intValue()),
                     WarehouseHttpTransport.requiredText(location, "warehouse_name", false),
-                    WarehouseHttpTransport.requiredText(location, "address", false)));
+                    WarehouseHttpTransport.requiredText(location, "address", false),
+                    hasCoordinates ? latitude.decimalValue() : null,
+                    hasCoordinates ? longitude.decimalValue() : null,
+                    location.path("address_note").textValue()));
         }
         return List.copyOf(locations);
     }

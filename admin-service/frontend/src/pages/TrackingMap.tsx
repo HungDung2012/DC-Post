@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, Col, Empty, Row, Space, Spin, Statistic, Tag, Typography } from 'antd'
 import { EnvironmentOutlined, ReloadOutlined, WifiOutlined, DisconnectOutlined } from '@ant-design/icons'
 import { MapContainer, Marker, Popup, TileLayer, useMap } from 'react-leaflet'
 import * as L from 'leaflet'
+import { Link } from 'react-router-dom'
 import api from '../api/client'
-import { mergeLocations } from './gps'
-import ParcelAssignment from './ParcelAssignment'
+import { mergeLocations, reconcileLocationSnapshot, removeLocation } from './gps'
 
 type TrackingLocation = {
   shipper_user_id: number
@@ -57,6 +57,7 @@ export default function TrackingMap() {
   const [socketState, setSocketState] = useState<'connecting' | 'connected' | 'disconnected'>('connecting')
   const [refreshing, setRefreshing] = useState(false)
   const [clock, setClock] = useState(Date.now())
+  const snapshotUpdates = useRef<((current: TrackingLocation[]) => TrackingLocation[])[] | null>(null)
 
   useEffect(() => {
     const timer = window.setInterval(() => setClock(Date.now()), 10000)
@@ -64,17 +65,23 @@ export default function TrackingMap() {
   }, [])
 
   const loadLocations = useCallback(async (quiet = false) => {
+    const updates: NonNullable<typeof snapshotUpdates.current> = []
+    snapshotUpdates.current = updates
     if (!quiet) setRefreshing(true)
     try {
       const response = await api.get('/admin/tracking/locations')
+      if (snapshotUpdates.current !== updates) return
       const snapshot = (response.data.data || []) as TrackingLocation[]
-      setLocations(current => mergeLocations(current, snapshot))
+      setLocations(current => updates.reduce((locations, update) => update(locations), reconcileLocationSnapshot(current, snapshot)))
       setError('')
     } catch (requestError: any) {
-      setError(requestError.response?.data?.message || 'Không tải được vị trí Shipper')
+      if (snapshotUpdates.current === updates) setError(requestError.response?.data?.message || 'Không tải được vị trí Shipper')
     } finally {
-      setLoading(false)
-      setRefreshing(false)
+      if (snapshotUpdates.current === updates) {
+        snapshotUpdates.current = null
+        setLoading(false)
+        setRefreshing(false)
+      }
     }
   }, [])
 
@@ -95,6 +102,7 @@ export default function TrackingMap() {
           setSocketState('connected')
         }
         socket.onmessage = event => {
+          if (disposed) return
           try {
             const location = JSON.parse(event.data) as TrackingLocation & { user_id?: number; event?: string }
             if (location.event === 'tracking.ready') {
@@ -103,10 +111,13 @@ export default function TrackingMap() {
               return
             }
             const id = location.shipper_user_id || location.user_id
-            if (!id) return
-            const normalized = { ...location, shipper_user_id: id }
-            setLocations(current => mergeLocations(current, [normalized]))
-          } catch { /* Ignore malformed WebSocket messages. */ }
+            if (typeof id !== 'number' || !Number.isInteger(id) || id <= 0) return
+            const update = location.event === 'shipper.location.stopped'
+              ? (current: TrackingLocation[]) => removeLocation(current, id)
+              : (current: TrackingLocation[]) => mergeLocations(current, [{ ...location, shipper_user_id: id }])
+            snapshotUpdates.current?.push(update)
+            setLocations(update)
+          } catch { /* Ignore malformed location messages. */ }
         }
         socket.onerror = () => { if (!disposed) setSocketState('disconnected') }
         socket.onclose = () => {
@@ -123,24 +134,26 @@ export default function TrackingMap() {
 
     void loadLocations(true)
     void connect()
+    const snapshotTimer = window.setInterval(() => { void loadLocations(true) }, 15_000)
     return () => {
       disposed = true
+      snapshotUpdates.current = null
+      window.clearInterval(snapshotTimer)
       if (retryTimer) window.clearTimeout(retryTimer)
       socket?.close()
     }
   }, [loadLocations])
 
-  const activeCount = useMemo(() => locations.filter(item => !isStale(item.received_at, clock)).length, [locations, clock])
   const center: [number, number] = locations.length ? [locations[0].latitude, locations[0].longitude] : [21.0285, 105.8542]
 
   return <div className="page-stack">
-    <ParcelAssignment />
     <div className="page-heading tracking-page-heading">
       <div>
         <Typography.Title level={2}>Theo dõi vị trí Shipper</Typography.Title>
-        <Typography.Text type="secondary">Quan sát vị trí nhân viên vận chuyển, nhận tọa độ mới qua Kafka và cập nhật trực tiếp bằng WebSocket.</Typography.Text>
+        <Typography.Text type="secondary">Xem vị trí mới nhất của nhân viên vận chuyển đang chia sẻ.</Typography.Text>
       </div>
       <Space wrap>
+        <Link to="/parcel-assignment">Mở trang Phân công kiện hàng</Link>
         <Tag color={socketState === 'connected' ? 'success' : socketState === 'connecting' ? 'processing' : 'warning'} icon={socketState === 'connected' ? <WifiOutlined /> : <DisconnectOutlined />}>{socketState === 'connected' ? 'Đang kết nối trực tiếp' : socketState === 'connecting' ? 'Đang kết nối' : 'Mất kết nối trực tiếp'}</Tag>
         <Button icon={<ReloadOutlined />} onClick={() => void loadLocations()} loading={refreshing}>Làm mới</Button>
       </Space>
@@ -149,9 +162,7 @@ export default function TrackingMap() {
     {error && <Alert type="error" showIcon message={error} />}
 
     <Row gutter={[14, 14]}>
-      <Col xs={12} md={8}><Card className="stat-card"><Statistic title="Shipper đã gửi GPS" value={locations.length} prefix={<EnvironmentOutlined />} /></Card></Col>
-      <Col xs={12} md={8}><Card className="stat-card"><Statistic title="Vị trí mới trong 60 giây" value={activeCount} valueStyle={{ color: '#16a34a' }} /></Card></Col>
-      <Col xs={24} md={8}><Card className="stat-card"><Statistic title="Kênh truyền dữ liệu" value="Kafka + WebSocket" valueStyle={{ fontSize: 19 }} /></Card></Col>
+      <Col xs={24} md={8}><Card className="stat-card"><Statistic title="Shipper đang hoạt động" value={locations.length} prefix={<EnvironmentOutlined />} /></Card></Col>
     </Row>
 
     <Card bordered={false} className="tracking-map-card" title={<Space><EnvironmentOutlined /> Bản đồ vị trí nhân viên vận chuyển</Space>}>
@@ -172,9 +183,8 @@ export default function TrackingMap() {
             </Popup>
           </Marker>)}
         </MapContainer>
-        {!locations.length && <div className="tracking-map-empty"><Empty description="Chưa có Shipper gửi GPS. Hãy đăng nhập Shipper trên laptop và bật Chia sẻ vị trí GPS." /></div>}
+        {!locations.length && <div className="tracking-map-empty"><Empty description="Chưa có nhân viên vận chuyển đang chia sẻ vị trí." /></div>}
       </div>}
-      <div className="tracking-map-attribution-note">Bản đồ nền OpenStreetMap cần kết nối Internet để tải bản đồ. Dữ liệu GPS, Kafka, Backend và Frontend vẫn chạy local trong mạng Wi-Fi.</div>
     </Card>
 
     <Card bordered={false} className="table-card" title="Danh sách vị trí Shipper mới nhất">

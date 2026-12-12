@@ -94,6 +94,10 @@ func (uc *ShipmentUsecase) ScanTrackingEvent(ctx context.Context, actor Actor, i
 		if !errors.Is(err, apperror.ErrResourceNotFound) {
 			return err
 		}
+		if routeBlocksStatus(shipment, req.StatusCode) || (shipment.DestinationWarehouseID != nil && req.WarehouseID != nil &&
+			(shipment.CurrentWarehouseID == nil || *shipment.CurrentWarehouseID != *req.WarehouseID)) {
+			return apperror.ErrInvalidStatusTransition
+		}
 		current, err := uc.shipments.GetStatusByID(ctx, shipment.StatusID)
 		if err != nil {
 			return err
@@ -115,6 +119,11 @@ func (uc *ShipmentUsecase) ScanTrackingEvent(ctx context.Context, actor Actor, i
 		}
 		if req.StatusCode == "DELIVERED" {
 			shipment.DeliveredAt = &event.ScannedAt
+		}
+		if terminal(next.Code) {
+			if err := uc.closePendingAssignment(ctx, shipment); err != nil {
+				return err
+			}
 		}
 		if err = uc.shipments.Update(ctx, shipment); err != nil {
 			return err
@@ -173,19 +182,15 @@ func (uc *ShipmentUsecase) GetShipmentByTrackingCode(ctx context.Context, actor 
 	if err != nil {
 		return result, err
 	}
-	if actor.Role == RoleStaff {
-		if shipment.CurrentWarehouseID == nil {
-			return result, apperror.ErrWarehouseAccessDenied
-		}
-		if err = checkStaffWarehouse(ctx, uc.warehouses, actor, *shipment.CurrentWarehouseID); err != nil {
-			return result, err
-		}
-	}
 	status, err := uc.shipments.GetStatusByID(ctx, shipment.StatusID)
 	if err != nil {
 		return result, err
 	}
 	result = dto.ShipmentTrackingResponse{ShipmentID: shipment.ID, TrackingCode: shipment.TrackingCode, CurrentStatus: status.Code, DeliveredAt: shipment.DeliveredAt}
+	result.ShipmentRouteResponse, err = uc.shipmentRoute(ctx, shipment)
+	if err != nil {
+		return dto.ShipmentTrackingResponse{}, err
+	}
 	if shipment.CurrentWarehouseID != nil {
 		warehouse, err := uc.warehouses.GetWarehouseByID(ctx, *shipment.CurrentWarehouseID)
 		if err != nil {

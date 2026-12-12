@@ -40,6 +40,27 @@ test('unregistered parcels are distinct from CREATED operations', async () => {
   assert.deepEqual(nextScanStatuses('CANCELLED'), [])
 })
 
+test('shipment charges use the canonical payer and collection amount', async () => {
+  const { shipmentCharges } = await operations()
+  assert.deepEqual(shipmentCharges({
+    shippingFee: 25000, shippingPayer: 'RECIPIENT', codAmount: 150000, recipientCollectAmount: 175000,
+  }), {
+    shippingFee: 25000, payerLabel: 'Người nhận', codAmount: 150000, recipientCollectAmount: 175000,
+  })
+  assert.equal(shipmentCharges({
+    shippingFee: 25000, shippingPayer: 'RECIPIENT', codAmount: 150000, recipientCollectAmount: 0,
+  }).recipientCollectAmount, 0)
+})
+
+test('shipment charges support snapshots that omit payer, COD or the total', async () => {
+  const { shipmentCharges } = await operations()
+  assert.deepEqual(shipmentCharges({ shippingFee: 25000 }), {
+    shippingFee: 25000, payerLabel: 'Người gửi', codAmount: 0, recipientCollectAmount: 0,
+  })
+  assert.equal(shipmentCharges({ shippingFee: 25000, shippingPayer: 'RECIPIENT', codAmount: 150000 }).recipientCollectAmount, 175000)
+  assert.equal(shipmentCharges({ shippingFee: 25000, shippingPayer: 'SENDER', codAmount: 150000 }).recipientCollectAmount, 150000)
+})
+
 test('stock adjustment preserves zero and stock imports preserve all submitted items', async () => {
   const { stockRequest } = await operations()
   assert.deepEqual(stockRequest('adjust', 12, { product_id: 2, actual_quantity: 0 }), {

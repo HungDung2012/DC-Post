@@ -2,10 +2,12 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"math"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"dc-post/manager-product-and-warehouse/internal/domain"
 	"dc-post/manager-product-and-warehouse/internal/dto"
@@ -16,6 +18,7 @@ import (
 // the stock repository shared with orders and shipments.
 type WarehouseStore interface {
 	domain.WarehouseRepository
+	UpdateWarehouseFields(ctx context.Context, warehouse *domain.Warehouse, isDropOff *bool, fields domain.WarehouseUpdateFields) error
 	StaffUserExists(ctx context.Context, userID int) (bool, error)
 	ListStaffInventoryTransactions(ctx context.Context, userID int, filter domain.InventoryTransactionFilter) ([]domain.InventoryTransaction, int, error)
 }
@@ -39,6 +42,9 @@ func (uc *WarehouseUsecase) CreateWarehouse(ctx context.Context, actor Actor, re
 		return dto.WarehouseResponse{}, err
 	}
 	warehouse.IsDropOff = req.IsDropOff == nil || *req.IsDropOff
+	if err := uc.validateParentHub(ctx, warehouse); err != nil {
+		return dto.WarehouseResponse{}, err
+	}
 	if err := uc.warehouses.CreateWarehouse(ctx, &warehouse); err != nil {
 		return dto.WarehouseResponse{}, err
 	}
@@ -73,6 +79,8 @@ func (uc *WarehouseUsecase) ListDropOffWarehouses(ctx context.Context) ([]dto.Dr
 	for _, warehouse := range warehouses {
 		result = append(result, dto.DropOffWarehouseResponse{
 			WarehouseID: warehouse.ID, WarehouseName: warehouse.Name, Address: warehouse.Address,
+			Latitude: warehouse.Latitude, Longitude: warehouse.Longitude, AddressNote: warehouse.AddressNote,
+			WarehouseType: warehouse.WarehouseType, RegionCode: warehouse.RegionCode, ParentHubID: warehouse.ParentHubID,
 		})
 	}
 	return result, nil
@@ -87,7 +95,10 @@ func (uc *WarehouseUsecase) UpdateWarehouse(ctx context.Context, actor Actor, id
 		return dto.WarehouseResponse{}, apperror.ErrInvalidRequest
 	}
 	warehouse.ID = id
-	if err := uc.warehouses.UpdateWarehouse(ctx, &warehouse, req.IsDropOff); err != nil {
+	if err := uc.validateParentHub(ctx, warehouse); err != nil {
+		return dto.WarehouseResponse{}, err
+	}
+	if err := uc.warehouses.UpdateWarehouseFields(ctx, &warehouse, req.IsDropOff, req.LocationFields()); err != nil {
 		return dto.WarehouseResponse{}, err
 	}
 	return warehouseResponse(warehouse), nil
@@ -95,14 +106,44 @@ func (uc *WarehouseUsecase) UpdateWarehouse(ctx context.Context, actor Actor, id
 
 func warehouseInput(req dto.WarehouseReq) (domain.Warehouse, error) {
 	name, address := strings.TrimSpace(req.WarehouseName), strings.TrimSpace(req.Address)
-	if !validCatalogText(name) || !validCatalogText(address) {
+	if !validCatalogText(name) || !validCatalogText(address) ||
+		utf8.RuneCountInString(req.AddressNote) > 500 || utf8.RuneCountInString(req.RegionCode) > 64 {
 		return domain.Warehouse{}, apperror.ErrInvalidRequest
 	}
-	return domain.Warehouse{Name: name, Address: address}, nil
+	if (req.Latitude == nil) != (req.Longitude == nil) ||
+		(req.Latitude != nil && !(math.Abs(*req.Latitude) <= 90 && math.Abs(*req.Longitude) <= 180)) {
+		return domain.Warehouse{}, apperror.ErrInvalidRequest
+	}
+	kind := req.WarehouseType
+	if kind == "" {
+		kind = "BRANCH"
+	}
+	if kind != "BRANCH" && kind != "HUB" {
+		return domain.Warehouse{}, apperror.ErrInvalidRequest
+	}
+	return domain.Warehouse{Name: name, Address: address, Latitude: req.Latitude, Longitude: req.Longitude,
+		AddressNote: req.AddressNote, WarehouseType: kind, RegionCode: req.RegionCode, ParentHubID: req.ParentHubID}, nil
+}
+
+func (uc *WarehouseUsecase) validateParentHub(ctx context.Context, warehouse domain.Warehouse) error {
+	if warehouse.ParentHubID == nil {
+		return nil
+	}
+	parentID := *warehouse.ParentHubID
+	if !validID(parentID) || parentID == warehouse.ID {
+		return apperror.ErrInvalidRequest
+	}
+	_, err := uc.warehouses.GetWarehouseByID(ctx, parentID)
+	if errors.Is(err, apperror.ErrResourceNotFound) {
+		return apperror.ErrInvalidRequest
+	}
+	return err
 }
 
 func warehouseSummary(warehouse domain.Warehouse) dto.WarehouseSummary {
-	return dto.WarehouseSummary{WarehouseID: warehouse.ID, WarehouseName: warehouse.Name}
+	return dto.WarehouseSummary{WarehouseID: warehouse.ID, WarehouseName: warehouse.Name,
+		Latitude: warehouse.Latitude, Longitude: warehouse.Longitude, AddressNote: warehouse.AddressNote,
+		WarehouseType: warehouse.WarehouseType, RegionCode: warehouse.RegionCode, ParentHubID: warehouse.ParentHubID}
 }
 
 func warehouseResponse(warehouse domain.Warehouse) dto.WarehouseResponse {

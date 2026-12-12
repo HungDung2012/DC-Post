@@ -1,17 +1,22 @@
 import { useCallback, useRef, useState } from 'react'
 import {
-  Button, Card, Descriptions, Drawer, Empty, Form, Input, Select, Space, Spin, Table, Tag, Timeline, Typography,
+  Alert, App, Button, Card, Descriptions, Drawer, Empty, Form, Input, Select, Space, Spin, Steps, Table, Tag, Timeline, Typography,
 } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { BarcodeOutlined } from '@ant-design/icons'
 import { createSearchParams, Link } from 'react-router-dom'
 import warehouseApi from '../../api/warehouseClient'
 import { useAuth } from '../../auth/AuthContext'
-import type { CustomerContact, ScanTrackingEventReq, ShipmentTrackingResponse } from '../../types/warehouse'
-import { findParcelsByStatus, nextScanStatuses, parcelListRow, parcelStatus, scanRequest } from './warehouseOperations'
+import { parcelAssignmentPath } from '../../auth/roles'
+import { LocationOverviewMap } from '../../components/LocationPickerMap'
+import type { CustomerContact, ScanTrackingEventReq, ShipmentOperation, ShipmentTrackingResponse, TransferLeg, WarehouseTransferRequest } from '../../types/warehouse'
+import { findParcelsByStatus, nextScanStatuses, parcelListRow, parcelStatus, scanRequest, shipmentCharges } from './warehouseOperations'
 import type { ParcelListRow } from './warehouseOperations'
+import { shipmentScanStatuses, warehouseTransferRequest } from './transferRouting'
+import type { WarehouseTransferValues } from './transferRouting'
+import { money } from '../orderShared'
 import {
-  dateTime, loadAllWarehouses, MutationModal, QueryError, useWarehousePagination, useWarehouseQuery,
+  dateTime, errorMessage, loadAllWarehouses, MutationModal, QueryError, useWarehousePagination, useWarehouseQuery,
   WarehouseHeading, warehouseOptions,
 } from './warehouseUI'
 
@@ -25,9 +30,9 @@ const statusInfo: Record<string, { label: string; color: string }> = {
   RETURNED: { label: 'Đã hoàn hàng', color: 'orange' },
   CANCELLED: { label: 'Đã hủy', color: 'default' },
 }
-const statusOptions = Object.entries(statusInfo).map(([value, info]) => ({ value, label: info.label }))
+export const statusOptions = Object.entries(statusInfo).map(([value, info]) => ({ value, label: info.label }))
 
-function StatusTag({ status }: { status: string }) {
+export function StatusTag({ status }: { status: string }) {
   const info = statusInfo[status]
   return <Tag color={info?.color}>{info?.label ?? status}</Tag>
 }
@@ -37,9 +42,10 @@ type ScanValues = Omit<ScanTrackingEventReq, 'request_key'>
 function ScanDialog({ tracking, onClose, onSaved }: {
   tracking: ShipmentTrackingResponse; onClose: () => void; onSaved: () => void
 }) {
-  const warehouses = useWarehouseQuery(loadAllWarehouses)
+  const canChangeWarehouse = tracking.destination_warehouse_id == null
+  const warehouses = useWarehouseQuery(canChangeWarehouse ? loadAllWarehouses : null)
   const previous = useRef<ScanTrackingEventReq | undefined>(undefined)
-  const allowed = nextScanStatuses(tracking.current_status)
+  const allowed = shipmentScanStatuses(nextScanStatuses(tracking.current_status), tracking.next_warehouse_id, tracking.pending_receive_warehouse_id)
   const destinations = warehouseOptions(warehouses.data)
 
   return <MutationModal<ScanValues> title={'Quét hành trình · ' + tracking.tracking_code}
@@ -56,12 +62,14 @@ function ScanDialog({ tracking, onClose, onSaved }: {
     <Form.Item name="status_code" label="Trạng thái hành trình" rules={[{ required: true }]}>
       <Select options={statusOptions.filter(option => allowed.includes(option.value))} />
     </Form.Item>
-    <Form.Item name="from_warehouse_id" label="Kho đi">
-      <Select allowClear showSearch optionFilterProp="label" options={destinations} loading={warehouses.loading} />
-    </Form.Item>
-    <Form.Item name="warehouse_id" label="Kho đến">
-      <Select allowClear showSearch optionFilterProp="label" options={destinations} loading={warehouses.loading} />
-    </Form.Item>
+    {canChangeWarehouse && <>
+      <Form.Item name="from_warehouse_id" label="Kho đi">
+        <Select allowClear showSearch optionFilterProp="label" options={destinations} loading={warehouses.loading} />
+      </Form.Item>
+      <Form.Item name="warehouse_id" label="Kho đến">
+        <Select allowClear showSearch optionFilterProp="label" options={destinations} loading={warehouses.loading} />
+      </Form.Item>
+    </>}
     <Form.Item noStyle shouldUpdate={(before, after) => before.status_code !== after.status_code}>
       {({ getFieldValue }) => {
         const failed = getFieldValue('status_code') === 'DELIVERY_FAILED'
@@ -79,20 +87,102 @@ function ContactDetails({ title, contact }: { title: string; contact: CustomerCo
     { key: 'name', label: 'Họ tên', children: contact.name },
     { key: 'phone', label: 'Điện thoại', children: contact.phone },
     { key: 'address', label: 'Địa chỉ', children: contact.address },
+    ...(contact.addressNote ? [{ key: 'address-note', label: 'Ghi chú địa chỉ chi tiết', children: contact.addressNote }] : []),
+  ]} />
+}
+
+function ReceiveWarehouseDialog({ operation, onClose, onSaved }: {
+  operation: ShipmentOperation; onClose: () => void; onSaved: () => void
+}) {
+  const warehouses = useWarehouseQuery(loadAllWarehouses)
+  const previous = useRef<WarehouseTransferRequest>()
+  const pendingID = operation.pending_receive_warehouse_id
+  const defaultWarehouse = pendingID ?? (operation.current_status === 'CREATED' ? operation.current_warehouse_id : null)
+    ?? operation.next_warehouse_id ?? operation.current_warehouse_id ?? undefined
+  const options = warehouseOptions(warehouses.data)
+  const pending = operation.pending_receive_warehouse
+  if (pending && !options.some(option => option.value === pending.warehouse_id)) {
+    options.push({ value: pending.warehouse_id, label: pending.warehouse_name })
+  }
+
+  return <MutationModal<WarehouseTransferValues> title="Tiếp nhận vào kho"
+    initialValues={{ warehouse_id: defaultWarehouse }} onClose={onClose}
+    okText="Tiếp nhận" success="Đã tiếp nhận vận đơn vào kho"
+    onSave={async values => {
+      const body = warehouseTransferRequest({ ...values, warehouse_id: pendingID ?? values.warehouse_id }, previous.current)
+      previous.current = body
+      await warehouseApi.receiveShipmentAtWarehouse(operation.shipment_id, body)
+      onSaved()
+    }}>
+    <QueryError error={warehouses.error} retry={warehouses.reload} />
+    <Form.Item name="warehouse_id" label="Kho tiếp nhận" rules={[{ required: true, message: 'Chọn kho tiếp nhận' }]}>
+      <Select showSearch optionFilterProp="label" options={options} loading={warehouses.loading} disabled={pendingID != null} />
+    </Form.Item>
+    <Form.Item name="note" label="Ghi chú" rules={[{ max: 500 }]}>
+      <Input.TextArea rows={3} maxLength={500} />
+    </Form.Item>
+  </MutationModal>
+}
+
+const legProgress = {
+  PLANNED: { text: 'Đã lên kế hoạch', step: 'wait' },
+  IN_PROGRESS: { text: 'Đang trung chuyển', step: 'process' },
+  COMPLETED: { text: 'Đã tiếp nhận', step: 'finish' },
+} as const
+
+function TransferRouteSteps({ legs, hasCurrentWarehouse }: { legs: TransferLeg[]; hasCurrentWarehouse: boolean }) {
+  const [first] = legs
+  return <Steps direction="vertical" size="small" items={[
+    { title: first.from_warehouse_name || ('Kho #' + first.from_warehouse_id), description: 'Kho gửi',
+      status: hasCurrentWarehouse ? 'finish' : 'wait' },
+    ...legs.map((leg, index) => ({
+      title: leg.to_warehouse_name || ('Kho #' + leg.to_warehouse_id),
+      description: (index === legs.length - 1 ? 'Kho giao cuối' : 'Kho trung chuyển') + ' · ' + legProgress[leg.status].text,
+      status: legProgress[leg.status].step,
+    })),
   ]} />
 }
 
 function ParcelDrawer({ code, onClose, onChanged }: { code: string; onClose: () => void; onChanged: () => void }) {
-  const { isAdmin } = useAuth()
+  const { user } = useAuth()
+  const { message } = App.useApp()
+  const assignmentPath = parcelAssignmentPath(user)
   const [scanOpen, setScanOpen] = useState(false)
+  const [receiveOpen, setReceiveOpen] = useState(false)
+  const [planning, setPlanning] = useState(false)
   const loadDetail = useCallback((signal: AbortSignal) => warehouseApi.getCustomerParcel(code, signal), [code])
   const details = useWarehouseQuery(loadDetail)
   const operation = details.data?.operation
   const loadTracking = useCallback((signal: AbortSignal) => warehouseApi.getShipmentByTrackingCode(code, signal), [code])
   const timeline = useWarehouseQuery(operation ? loadTracking : null)
   const shipment = details.data?.customer.shipment
+  const charges = shipment && shipmentCharges(shipment)
   const parcel = shipment?.parcel
   const tracking = timeline.data
+  const currentWarehouse = tracking?.current_warehouse
+  const pendingWarehouse = operation?.pending_receive_warehouse
+  const canTransfer = operation && !['DELIVERED', 'RETURNED', 'CANCELLED'].includes(operation.current_status)
+  const legs = operation?.transfer_legs ?? []
+
+  function refreshParcel() {
+    details.reload()
+    timeline.reload()
+    onChanged()
+  }
+
+  async function planRoute() {
+    if (!operation || planning) return
+    setPlanning(true)
+    try {
+      await warehouseApi.planShipmentRoute(operation.shipment_id)
+      void message.success('Đã tính tuyến trung chuyển')
+      refreshParcel()
+    } catch (error) {
+      void message.error(errorMessage(error))
+    } finally {
+      setPlanning(false)
+    }
+  }
 
   return <Drawer open title={'Vận đơn ' + code} width="min(740px, 100vw)" onClose={onClose}>
     <QueryError error={details.error} retry={details.reload} />
@@ -100,14 +190,34 @@ function ParcelDrawer({ code, onClose, onChanged }: { code: string; onClose: () 
     {details.data && shipment && parcel && <div className="page-stack">
       <Space wrap>
         <StatusTag status={tracking?.current_status ?? parcelStatus(details.data)} />
-        {tracking && nextScanStatuses(tracking.current_status).length > 0 &&
+        {tracking && shipmentScanStatuses(nextScanStatuses(tracking.current_status), tracking.next_warehouse_id,
+          tracking.pending_receive_warehouse_id).length > 0 &&
           <Button type="primary" icon={<BarcodeOutlined />} onClick={() => setScanOpen(true)}>Quét hành trình</Button>}
-        {isAdmin && operation && nextScanStatuses(operation.current_status).length > 0 && <Link to={{
-          pathname: '/parcel-assignment', search: createSearchParams({ code }).toString(),
+        {assignmentPath && operation && operation.pending_receive_warehouse_id == null && nextScanStatuses(operation.current_status).length > 0 && <Link to={{
+          pathname: assignmentPath, search: createSearchParams({ code }).toString(),
         }}><Button>Phân công Shipper</Button></Link>}
       </Space>
+      {operation && <section className="page-stack">
+        <Typography.Title level={5}>Tuyến trung chuyển kho</Typography.Title>
+        {pendingWarehouse && <Alert type="warning" showIcon message={'Chờ tiếp nhận tại ' + pendingWarehouse.warehouse_name} />}
+        {legs.length > 0 ? <TransferRouteSteps legs={legs} hasCurrentWarehouse={operation.current_warehouse_id != null} />
+          : operation.destination_warehouse_id != null &&
+            <Typography.Text>Giao nội vùng{(currentWarehouse ?? operation.next_warehouse)
+              ? ' · ' + (currentWarehouse ?? operation.next_warehouse)?.warehouse_name : ''}</Typography.Text>}
+        {canTransfer && <Space wrap>
+          <Button loading={planning} disabled={operation.pending_receive_warehouse_id != null}
+            onClick={() => void planRoute()}>Tính tuyến trung chuyển</Button>
+          <Button type="primary" disabled={planning} onClick={() => setReceiveOpen(true)}>Tiếp nhận vào kho</Button>
+        </Space>}
+      </section>}
       <ContactDetails title="Người gửi" contact={shipment.sender} />
       <ContactDetails title="Người nhận" contact={shipment.recipient} />
+      <LocationOverviewMap label="Bản đồ vị trí vận đơn" pins={[
+        { label: 'Người gửi', latitude: shipment.sender.latitude, longitude: shipment.sender.longitude, color: 'blue' },
+        { label: currentWarehouse ? 'Kho hiện tại · ' + currentWarehouse.warehouse_name : 'Kho hiện tại',
+          latitude: currentWarehouse?.latitude, longitude: currentWarehouse?.longitude, color: 'orange' },
+        { label: 'Người nhận', latitude: shipment.recipient.latitude, longitude: shipment.recipient.longitude, color: 'green' },
+      ]} />
       <Descriptions title="Thông tin kiện hàng" bordered size="small" column={1} items={[
         { key: 'weight', label: 'Khối lượng', children: parcel.weightKg + ' kg' },
         { key: 'size', label: 'Dài × rộng × cao', children: [parcel.lengthCm, parcel.widthCm, parcel.heightCm].join(' × ') + ' cm' },
@@ -115,6 +225,12 @@ function ParcelDrawer({ code, onClose, onChanged }: { code: string; onClose: () 
         { key: 'warehouse', label: 'Kho hiện tại', children: tracking?.current_warehouse?.warehouse_name ?? operation?.current_warehouse_id ?? '—' },
         { key: 'note', label: 'Ghi chú', children: shipment.note || '—' },
       ]} />
+      {charges && <Descriptions title="Cước và thu hộ" bordered size="small" column={1} items={[
+        { key: 'fee', label: 'Phí vận chuyển', children: money(charges.shippingFee) },
+        { key: 'payer', label: 'Người trả cước', children: charges.payerLabel },
+        { key: 'cod', label: 'Tiền thu hộ (COD)', children: money(charges.codAmount) },
+        { key: 'collect', label: 'Tổng thu người nhận', children: <strong>{money(charges.recipientCollectAmount)}</strong> },
+      ]} />}
       <section>
         <Typography.Title level={5}>Hàng hóa</Typography.Title>
         <Table rowKey="itemId" size="small" pagination={false} dataSource={shipment.items ?? []} scroll={{ x: 510 }} columns={[
@@ -147,10 +263,13 @@ function ParcelDrawer({ code, onClose, onChanged }: { code: string; onClose: () 
     </div>}
     {scanOpen && tracking && <ScanDialog tracking={tracking} onClose={() => setScanOpen(false)} onSaved={() => {
       setScanOpen(false)
-      details.reload()
-      timeline.reload()
-      onChanged()
+      refreshParcel()
     }} />}
+    {receiveOpen && operation && <ReceiveWarehouseDialog operation={operation}
+      onClose={() => setReceiveOpen(false)} onSaved={() => {
+        setReceiveOpen(false)
+        refreshParcel()
+      }} />}
   </Drawer>
 }
 

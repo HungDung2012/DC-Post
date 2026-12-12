@@ -59,6 +59,15 @@ test("phiếu đơn đã hủy và gửi bưu cục hiển thị đúng trạng 
   assert.doesNotMatch(text, /Đã thanh toán/);
 });
 
+test("PDF ghi người trả cước và phân biệt phí vận chuyển, COD và tổng thu", async () => {
+  const text = (await pdfText({
+    ...shipment, shippingPayer: "RECIPIENT", codAmount: "150000", recipientCollectAmount: "175000",
+  })).join(" ");
+  assert.match(text, /Người trả cước\s+Người nhận/);
+  assert.match(text, /Tiền thu hộ \(COD\)\s+150\.000\s*₫/);
+  assert.match(text, /Tổng tiền thu người nhận\s+175\.000\s*₫/);
+});
+
 test("PDF phân trang, lặp tiêu đề và giữ đủ hàng, ghi chú dài", async () => {
   const items = Array.from({ length: 55 }, (_, i) => ({ ...shipment.items[0], itemId: i + 1,
     name: `Hàng số ${i + 1}`, note: "Gói cẩn thận. ".repeat(14) }));

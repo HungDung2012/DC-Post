@@ -32,13 +32,14 @@ type client struct {
 type Hub struct {
 	mu      sync.Mutex
 	clients map[*client]struct{}
-	latest  map[uint]time.Time
+	latest  map[uint]LocationEvent
+	stopped map[uint]time.Time
 	closed  bool
 	wg      sync.WaitGroup
 }
 
 func NewHub() *Hub {
-	return &Hub{clients: make(map[*client]struct{}), latest: make(map[uint]time.Time)}
+	return &Hub{clients: make(map[*client]struct{}), latest: make(map[uint]LocationEvent), stopped: make(map[uint]time.Time)}
 }
 
 var DefaultHub = NewHub()
@@ -109,11 +110,45 @@ func (h *Hub) add(conn socketWriter, userID uint, check authorizationCheck, opts
 }
 func (h *Hub) Broadcast(event LocationEvent) {
 	h.mu.Lock()
-	if h.closed || !event.RecordedAt.After(h.latest[event.UserID]) {
+	previous := h.latest[event.UserID]
+	if h.closed || !event.ReceivedAt.After(h.stopped[event.UserID]) ||
+		(!event.RecordedAt.After(previous.RecordedAt) && !event.ReceivedAt.After(previous.ReceivedAt)) {
 		h.mu.Unlock()
 		return
 	}
-	h.latest[event.UserID] = event.RecordedAt
+	h.latest[event.UserID] = event
+	slow := h.enqueueLocked(event)
+	h.mu.Unlock()
+	for _, c := range slow {
+		h.remove(c)
+	}
+}
+
+func (h *Hub) BroadcastStopped(userID uint) {
+	h.BroadcastStoppedAt(userID, time.Now())
+}
+
+func (h *Hub) BroadcastStoppedAt(userID uint, stoppedAt time.Time) {
+	h.mu.Lock()
+	if h.closed || !stoppedAt.After(h.stopped[userID]) {
+		h.mu.Unlock()
+		return
+	}
+	h.stopped[userID] = stoppedAt
+	slow := h.enqueueLocked(map[string]any{"event": "shipper.location.stopped", "shipper_user_id": userID})
+	if latest := h.latest[userID]; latest.ReceivedAt.After(stoppedAt) {
+		// Replay a resumed point after the stop clears the previous session on clients.
+		slow = append(slow, h.enqueueLocked(latest)...)
+	} else {
+		delete(h.latest, userID)
+	}
+	h.mu.Unlock()
+	for _, c := range slow {
+		h.remove(c)
+	}
+}
+
+func (h *Hub) enqueueLocked(event any) []*client {
 	slow := make([]*client, 0)
 	for c := range h.clients {
 		select {
@@ -123,11 +158,7 @@ func (h *Hub) Broadcast(event LocationEvent) {
 			slow = append(slow, c)
 		}
 	}
-	h.mu.Unlock()
-	// Closing a connection must never happen while holding the hub mutex.
-	for _, c := range slow {
-		h.remove(c)
-	}
+	return slow
 }
 func (h *Hub) Serve(conn *websocket.Conn, userID uint, check func(context.Context, uint) bool) {
 	c := h.add(conn, userID, check, defaultHubOptions)

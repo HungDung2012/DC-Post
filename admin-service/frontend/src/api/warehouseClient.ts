@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { AxiosAdapter, AxiosRequestConfig } from 'axios'
+import type { AxiosAdapter, AxiosInstance, AxiosRequestConfig } from 'axios'
 import { expireSession, TOKEN_KEY } from '../auth/session.ts'
 import type * as DTO from '../types/warehouse'
 
@@ -9,7 +9,9 @@ export class WarehouseApiError extends Error {
   readonly details: unknown
 
   constructor(status: number, code: string, message: string, details?: unknown) {
-    super(message)
+    super(code === 'ERR_WAREHOUSE_ACCESS_DENIED' || message === 'Warehouse access denied'
+      ? 'Bạn chưa được phân công vào kho xử lý vận đơn này hoặc vận đơn chưa thuộc kho nào.'
+      : message)
     this.name = 'WarehouseApiError'
     this.status = status
     this.code = code
@@ -40,13 +42,13 @@ export function createWarehouseClient(
     const body = (error.response?.data as DTO.ApiError | undefined)?.error
     throw new WarehouseApiError(
       status, body?.code ?? 'ERR_WAREHOUSE_API',
-      body?.message ?? (status === 0 ? 'Không thể kết nối đến API kho.' : 'Yêu cầu đến API kho thất bại.'),
+      body?.message ?? (status === 0 ? 'Chưa thể kết nối với hệ thống quản lý kho.' : 'Chưa thể xử lý yêu cầu. Vui lòng thử lại sau.'),
       body?.details,
     )
   })
 
   const invalidResponse = (status: number) =>
-    new WarehouseApiError(status, 'ERR_INVALID_RESPONSE', 'Phản hồi API kho không hợp lệ.')
+    new WarehouseApiError(status, 'ERR_INVALID_RESPONSE', 'Chưa thể xác nhận kết quả từ hệ thống quản lý kho.')
 
   async function request<T>(config: AxiosRequestConfig): Promise<DTO.ApiSuccess<T>> {
     const { data, status } = await client.request<DTO.ApiSuccess<T> | DTO.ApiError>(config)
@@ -101,10 +103,33 @@ export function createWarehouseClient(
       get<DTO.CustomerParcelPage>('/customer-parcels', query, signal),
     getCustomerParcel: (code: string, signal?: AbortSignal) =>
       get<DTO.CustomerParcel>('/customer-parcels/' + encodeURIComponent(code), undefined, signal),
+    autoAssignCustomerParcel: (code: string) =>
+      write<DTO.ShipmentOperation>('POST', '/customer-parcels/' + encodeURIComponent(code) + '/auto-assign'),
+    manualAssignCustomerParcel: (code: string, shipperUserId: number) =>
+      write<DTO.ShipmentOperation>('PUT', '/customer-parcels/' + encodeURIComponent(code) + '/shipper', {
+        shipper_user_id: shipperUserId,
+      }),
     getShipmentByTrackingCode: (code: string, signal?: AbortSignal) =>
       get<DTO.ShipmentTrackingResponse>('/shipments/tracking/' + encodeURIComponent(code), undefined, signal),
     scanTrackingEvent: (id: number, data: DTO.ScanTrackingEventReq) =>
       write<DTO.ShipmentTrackingEvent>('POST', '/shipments/' + id + '/tracking-events', data),
+    planShipmentRoute: (id: number) =>
+      write<DTO.ShipmentOperation>('POST', '/shipments/' + id + '/plan-route'),
+    receiveShipmentAtWarehouse: (id: number, data: DTO.WarehouseTransferRequest) =>
+      write<DTO.ShipmentOperation>('POST', '/shipments/' + id + '/receive-warehouse', data),
+  }
+}
+
+export function createShipperWarehouseClient(client: Pick<AxiosInstance, 'get' | 'post'>) {
+  return {
+    async listWarehouses(signal?: AbortSignal) {
+      const { data } = await client.get<{ data: DTO.WarehouseSummary[] }>('/shipper/warehouses', { signal })
+      return data.data
+    },
+    async handoverToWarehouse(id: number, body: DTO.WarehouseTransferRequest) {
+      const { data } = await client.post<{ data: DTO.ShipmentOperation }>('/shipper/orders/' + id + '/handover-warehouse', body)
+      return data.data
+    },
   }
 }
 

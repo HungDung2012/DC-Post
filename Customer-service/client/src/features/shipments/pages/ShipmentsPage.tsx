@@ -6,10 +6,11 @@ import { Package, Plus, RefreshCw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { AsyncState } from "@/components/shared/AsyncState";
-import { StatusBadge } from "@/components/shared/StatusBadge";
+import { shipmentSyncLabels, StatusBadge } from "@/components/shared/StatusBadge";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { money, dateTime, safeId } from "@/lib/format";
 import { listShipments } from "../api";
+import { recipientCollectTotal, shippingPayerLabel } from "../workflow";
 import type { ShipmentSummary, PaymentMethod, SyncStatus } from "../types";
 import { CancelShipmentDialog } from "../components/CancelShipmentDialog";
 import styles from "./shipments-management.module.css";
@@ -183,7 +184,7 @@ export function ShipmentsPage() {
               </select>
             </label>
             <label className={styles.filterField}>
-              Đồng bộ vận đơn
+              Tiếp nhận vận đơn
               <select
                 value={sync}
                 onChange={(e) => update("syncStatus", e.target.value)}
@@ -191,7 +192,7 @@ export function ShipmentsPage() {
                 <option value="">Tất cả</option>
                 {syncs.map((v) => (
                   <option key={v} value={v}>
-                    {v}
+                    {shipmentSyncLabels[v]}
                   </option>
                 ))}
               </select>
@@ -283,10 +284,13 @@ export function ShipmentsPage() {
                         "Ngày tạo",
                         "Tuyến đường",
                         "Phí vận chuyển",
+                        "Người trả cước",
+                        "Tiền thu hộ (COD)",
+                        "Tổng tiền thu người nhận",
                         "Phương thức",
                         "Trạng thái vận chuyển",
                         "Thanh toán",
-                        "Đồng bộ",
+                        "Tiếp nhận",
                         "Yêu cầu hủy",
                         "Thao tác",
                       ].map((v) => (
@@ -312,13 +316,17 @@ export function ShipmentsPage() {
                         <td>{dateTime(row.createdAt)}</td>
                         <td>Chưa có dữ liệu</td>
                         <td className={styles.fee}>{money(row.shippingFee)}</td>
+                        <td>{shippingPayerLabel(row.shippingPayer)}</td>
+                        <td>{money(row.codAmount ?? 0)}</td>
+                        <td className={styles.fee}>{money(row.recipientCollectAmount ??
+                          recipientCollectTotal(row.shippingFee, row.shippingPayer, row.codAmount))}</td>
                         <td>
                           {row.paymentMethod === "CASH" ? "Tiền mặt" : "VNPay"}
                         </td>
                         <td>Chưa có dữ liệu</td>
                         <td>Chưa có dữ liệu</td>
                         <td>
-                          <StatusBadge value={row.syncStatus} />
+                          <StatusBadge value={row.syncStatus} shipmentSync />
                         </td>
                         <td>
                           <StatusBadge value={row.cancellationStatus} />
@@ -370,7 +378,13 @@ export function ShipmentsPage() {
                       <strong>{money(row.shippingFee)}</strong>
                     </div>
                     <div className={styles.mobileDetails}>
-                      Đồng bộ: <StatusBadge value={row.syncStatus} />
+                      <span>Người trả cước: {shippingPayerLabel(row.shippingPayer)}</span>
+                      <span>Tiền thu hộ (COD): {money(row.codAmount ?? 0)}</span>
+                      <strong>Tổng tiền thu người nhận: {money(row.recipientCollectAmount ??
+                        recipientCollectTotal(row.shippingFee, row.shippingPayer, row.codAmount))}</strong>
+                    </div>
+                    <div className={styles.mobileDetails}>
+                      Tiếp nhận: <StatusBadge value={row.syncStatus} shipmentSync />
                       <span>Vận chuyển / thanh toán: chưa có dữ liệu</span>
                     </div>
                     <div className={styles.mobileCardBottom}>

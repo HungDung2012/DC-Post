@@ -48,3 +48,16 @@ export function createGPSGate() {
     finish() { inFlight = false }
   }
 }
+
+export function removeLocation<T extends GPSLocation>(current: T[], shipperUserId: number): T[] {
+  return current.filter(location => location.shipper_user_id !== shipperUserId)
+}
+
+export function reconcileLocationSnapshot<T extends GPSLocation>(current: T[], snapshot: T[]): T[] {
+  const sharing = new Set(snapshot.map(location => location.shipper_user_id))
+  return mergeLocations(current.filter(location => sharing.has(location.shipper_user_id)), snapshot)
+}
+
+export function shouldAutoShareGPS(deliveringCount: number, manualSharing: boolean): boolean {
+  return deliveringCount > 0 || manualSharing
+}

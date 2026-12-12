@@ -101,3 +101,16 @@ bảng nào bỏ, bảng nào giữ và lý do không gộp các bảng có nghi
 - `admin-service/backend` thêm role `WarehouseStaff` (seed, login, `/admin/roles`, `/admin/users`, `/internal/staff/:id`).
 - `manager-product-and-warehouse` nâng cấp `JWTAuth` chấp nhận cả `role` (chuỗi cũ) lẫn `roles[]` từ `admin-service` (`Admin` → `ADMIN`, `WarehouseStaff`/`Staff` → `STAFF`).
 - Kế hoạch chi tiết: [09_Unified_ShipFlow_Portal_Plan.md](./09_Unified_ShipFlow_Portal_Plan.md). Không sửa `Customer-service/` và không phá `manager-product-and-warehouse/frontend/`.
+
+## Giai đoạn hoàn thiện 16 hạng mục vận hành liên service (Chốt 12/12/2026)
+
+Người dùng đã phê duyệt mở rộng phạm vi phối hợp cả 3 service cho 16 mục trong [11_DC_Post_Issues.md](./11_DC_Post_Issues.md) cùng 2 script gốc repo (`build-all.ps1`, `start-all.ps1`/`stop-all.ps1`):
+
+1. **Ranh giới UI:** Bỏ không dùng và **KHÔNG đụng `manager-product-and-warehouse/frontend/`**. Mọi giao diện nội bộ (`Admin`, `WarehouseStaff`, `Shipper`) thực hiện trên `admin-service/frontend/`; giao diện khách hàng thực hiện trên `Customer-service/client/`.
+2. **Ngoại lệ schema có kiểm soát:** Cho phép thêm Flyway migration tiến (`V4+`) trên `Customer-service` cho `shipping_payer`, `cod_amount`, tọa độ và ghi chú địa chỉ chi tiết (`sender_*`/`recipient_*`). Warehouse vẫn giữ tuyệt đối quy tắc **không FK/CHECK SQL**, **Single Source of Truth** (không sao chép tài chính/COD vào DB Warehouse, ghép qua Canonical Customer API), và không chạy Maven song song Go/npm.
+3. **Thiết kế đã duyệt:**
+   - **TK-1 (Phân công Shipper):** Tự động đề xuất đi qua cơ chế Offer (`PENDING_ACCEPTANCE` → `Accept` / `Decline` tự chuyển người tiếp theo → `MANUAL_REQUIRED` nếu tất cả từ chối); phân công thủ công bởi `Admin`/`WarehouseStaff` gán trực tiếp (`ACCEPTED`).
+   - **TK-2 (Trung chuyển kho):** Tuyến `BRANCH`/`HUB` dùng Dijkstra + Haversine; Shipper có thao tác bàn giao đến kho, `WarehouseStaff` tiếp nhận vào kho đích được phân công.
+   - **TK-3 (Bản đồ & địa chỉ):** Leaflet + OpenStreetMap + Nominatim có fallback offline, kèm ghi chú địa chỉ chi tiết.
+   - **TK-4 (Cước & COD):** `shipping_payer` (`SENDER`/`RECIPIENT`) + `cod_amount` trên Customer; `recipientCollectAmount` dẫn xuất và truyền qua Canonical API.
+4. **Kế hoạch thực thi:** [2026-12-12-dc-post-16-issues-plan.md](./superpowers/plans/2026-12-12-dc-post-16-issues-plan.md).

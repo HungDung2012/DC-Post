@@ -3,6 +3,7 @@ import { Alert, Button, Card, Descriptions, Form, Input, Spin, Tag, Typography, 
 import { SaveOutlined, ReloadOutlined } from '@ant-design/icons'
 import api from '../api/client'
 import { useAuth } from '../auth/AuthContext'
+import { PHONE_PATTERN } from './accountRules'
 
 type Profile = {
   shipper_id: number; user_id: number; full_name: string; email: string; phone: string
@@ -67,7 +68,10 @@ export default function ShipperProfile() {
         <Form form={form} layout="vertical" onFinish={save}>
           <div className="form-grid">
             <Form.Item name="full_name" label="Họ và tên" rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập họ tên' }, { max: 255, message: 'Tối đa 255 ký tự' }]}><Input maxLength={255} /></Form.Item>
-            <Form.Item name="phone" label="Số điện thoại" rules={[{ max: 30, message: 'Tối đa 30 ký tự' }]}><Input maxLength={30} /></Form.Item>
+            <Form.Item name="phone" label="Số điện thoại" rules={[{
+              pattern: PHONE_PATTERN, transform: (value?: string) => value?.trim(),
+              message: 'Số điện thoại chỉ gồm 9 đến 15 chữ số',
+            }]}><Input /></Form.Item>
             <Form.Item name="address" label="Địa chỉ"><Input maxLength={500} /></Form.Item>
             <Form.Item name="area" label="Khu vực phụ trách"><Input maxLength={255} /></Form.Item>
             <Form.Item name="vehicle_plate" label="Phương tiện / biển số"><Input maxLength={50} /></Form.Item>

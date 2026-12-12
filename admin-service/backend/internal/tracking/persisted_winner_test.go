@@ -18,6 +18,7 @@ import (
 // ON CONFLICT's newer-timestamp predicate rejects the incoming sample.
 type winnerDatabase struct {
 	winner  LocationEvent
+	sharing bool
 	queries []string
 	bounded bool
 }
@@ -48,7 +49,7 @@ func (c *winnerConnection) QueryContext(ctx context.Context, query string, args 
 	}
 	if strings.HasPrefix(query, "SELECT") && len(args) > 0 && args[0].Value == int64(c.state.winner.UserID) {
 		e := c.state.winner
-		return &winnerRows{columns: []string{"location_id", "user_id", "latitude", "longitude", "accuracy_m", "speed_mps", "heading_deg", "recorded_at", "received_at"}, values: [][]driver.Value{{int64(1), int64(e.UserID), e.Latitude, e.Longitude, nil, nil, nil, e.RecordedAt, e.ReceivedAt}}}, nil
+		return &winnerRows{columns: []string{"location_id", "user_id", "latitude", "longitude", "accuracy_m", "speed_mps", "heading_deg", "recorded_at", "received_at", "is_sharing"}, values: [][]driver.Value{{int64(1), int64(e.UserID), e.Latitude, e.Longitude, nil, nil, nil, e.RecordedAt, e.ReceivedAt, c.state.sharing}}}, nil
 	}
 	return nil, errors.New("unexpected GPS persistence query: " + query)
 }
@@ -75,7 +76,7 @@ func TestDatabaseNoopUpsertReadsCanonicalWinnerWithSameDeadline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := &winnerDatabase{winner: gps(stamp), bounded: true}
+	state := &winnerDatabase{winner: gps(stamp), sharing: true, bounded: true}
 	connection := sql.OpenDB(winnerConnector{state: state})
 	defer connection.Close()
 	db, err := gorm.Open(postgres.New(postgres.Config{Conn: connection}), &gorm.Config{DisableAutomaticPing: true, SkipDefaultTransaction: true})
@@ -95,5 +96,9 @@ func TestDatabaseNoopUpsertReadsCanonicalWinnerWithSameDeadline(t *testing.T) {
 	}
 	if stored.Latitude != 10 || stored.Longitude != state.winner.Longitude || !stored.RecordedAt.Equal(stamp) || !stored.ReceivedAt.Equal(state.winner.ReceivedAt) {
 		t.Fatalf("no-op returned incoming loser: %+v", stored)
+	}
+	state.sharing = false
+	if stored, err = (databaseStore{db: db}).Save(ctx, incoming); err != nil || stored.UserID != 0 {
+		t.Fatalf("no-op exposed the stopped location: %+v, %v", stored, err)
 	}
 }

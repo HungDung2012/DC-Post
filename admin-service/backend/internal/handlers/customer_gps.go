@@ -185,7 +185,7 @@ func (b *gpsBridge) customerLocation(c *gin.Context) {
 	c.JSON(200, out)
 }
 func validCustomerPoint(p *models.ShipperLocation) bool {
-	if p == nil {
+	if p == nil || !p.IsSharing {
 		return false
 	}
 	finite := func(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }

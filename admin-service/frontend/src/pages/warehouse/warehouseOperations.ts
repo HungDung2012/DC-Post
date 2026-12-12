@@ -1,5 +1,5 @@
 import type {
-  AdjustStockReq, CustomerParcel, CustomerParcelPage, ImportStockReq, ScanTrackingEventReq, StockItem,
+  AdjustStockReq, CustomerParcel, CustomerParcelPage, CustomerShipment, ImportStockReq, ScanTrackingEventReq, StockItem,
 } from '../../types/warehouse'
 
 export function parcelStatus(parcel: Pick<CustomerParcel, 'operation'>) {
@@ -18,6 +18,18 @@ export function parcelListRow(parcel: CustomerParcel) {
 }
 
 export type ParcelListRow = ReturnType<typeof parcelListRow>
+
+export function shipmentCharges({
+  shippingFee, shippingPayer, codAmount = 0, recipientCollectAmount,
+}: Pick<CustomerShipment, 'shippingFee' | 'shippingPayer' | 'codAmount' | 'recipientCollectAmount'>) {
+  const recipientPays = shippingPayer === 'RECIPIENT'
+  return {
+    shippingFee,
+    payerLabel: recipientPays ? 'Người nhận' : 'Người gửi',
+    codAmount,
+    recipientCollectAmount: recipientCollectAmount ?? (recipientPays ? shippingFee : 0) + codAmount,
+  }
+}
 
 export async function findParcelsByStatus(
   loadPage: (page: number) => Promise<CustomerParcelPage>,

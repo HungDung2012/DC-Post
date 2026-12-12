@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"shipment-admin/backend/internal/models"
 )
 
@@ -48,7 +49,7 @@ func GetShipperProfile(c *gin.Context) {
 func UpdateShipperProfile(c *gin.Context) {
 	var input struct {
 		FullName       string `json:"full_name" binding:"required,max=255"`
-		Phone          string `json:"phone" binding:"max=30"`
+		Phone          string `json:"phone"`
 		Address        string `json:"address" binding:"max=500"`
 		Area           string `json:"area" binding:"max=255"`
 		VehiclePlate   string `json:"vehicle_plate" binding:"max=50"`
@@ -59,13 +60,21 @@ func UpdateShipperProfile(c *gin.Context) {
 		bad(c, 400, "Vui lòng nhập họ tên hợp lệ và kiểm tra lại thông tin")
 		return
 	}
+	if !isValidPhone(input.Phone, false) {
+		bad(c, 400, invalidPhoneMessage)
+		return
+	}
 	userID := c.GetUint("user_id")
 	var profile models.Shipper
-	err := db().Transaction(func(tx *gorm.DB) error {
+	err := db().WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		user, err := loadStaffForChange(tx, userID)
+		if err != nil {
+			return err
+		}
 		if err := tx.Where("user_id = ?", userID).First(&profile).Error; err != nil {
 			return err
 		}
-		if err := tx.Model(&models.User{}).Where("user_id = ?", userID).Updates(map[string]interface{}{
+		if err := tx.Model(&user).Omit(clause.Associations).Updates(map[string]interface{}{
 			"full_name": strings.TrimSpace(input.FullName),
 			"phone":     strings.TrimSpace(input.Phone),
 			"address":   strings.TrimSpace(input.Address),

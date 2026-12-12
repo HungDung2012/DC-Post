@@ -3,8 +3,11 @@ package com.dcpost.customer.shipment.service;
 import com.dcpost.customer.integration.pricing.PricingClient;
 import com.dcpost.customer.integration.pricing.dto.FeeRequest;
 import com.dcpost.customer.integration.common.IntegrationException;
+import com.dcpost.customer.shipment.model.PaymentMethod;
 import com.dcpost.customer.shipment.model.PickupMethod;
+import com.dcpost.customer.shipment.model.ShippingPayer;
 import com.dcpost.customer.shipment.entity.Shipment;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.dcpost.customer.integration.warehouse.WarehouseClient;
@@ -26,6 +29,13 @@ import java.util.HexFormat;
 
 @Service
 public class ShipmentCreationService {
+    private static final JsonMapper REQUEST_MAPPER = JsonMapper.builder().build();
+    private static final JsonMapper LEGACY_REQUEST_MAPPER = JsonMapper.builder()
+            .addMixIn(CreateShipmentRequest.class, LegacyShipmentHash.class).build();
+
+    @JsonIgnoreProperties({"shippingPayer", "codAmount"})
+    private interface LegacyShipmentHash {}
+
     private final ShipmentWriteService writer;
     private final PricingClient pricing;
     private final WarehouseClient warehouses;
@@ -65,7 +75,9 @@ public class ShipmentCreationService {
         var violations = validator.validate(request);
         if (!violations.isEmpty()) throw new ConstraintViolationException(violations);
         if ((request.pickupMethod() == PickupMethod.DROP_OFF) != (request.dropOffWarehouseId() != null)) throw invalid();
-        var hash = hash(hashPayload);
+        if (request.shippingPayer() == ShippingPayer.RECIPIENT && request.paymentMethod() != PaymentMethod.CASH)
+            throw invalid();
+        var hash = hash(request, hashPayload);
         var existing = shipments.findByCreationRequestScopeAndCreationRequestKey(scope, requestKey);
         if (existing.isPresent()) return replay(existing.get(), customerId, actorId, actorSource, channel, hash);
         if (request.pickupMethod() == PickupMethod.DROP_OFF && warehouses.getDropOffLocations().stream()
@@ -106,10 +118,12 @@ public class ShipmentCreationService {
         return ShipmentCreated.from(shipment);
     }
 
-    private String hash(Object request) {
+    private String hash(CreateShipmentRequest shipment, Object request) {
         try {
-            // A dedicated mapper keeps canonical serialization independent of HTTP mapper configuration.
-            var bytes = JsonMapper.builder().build().writeValueAsBytes(request);
+            // Both mappers omit null contact location fields, preserving existing request hashes.
+            var mapper = shipment.shippingPayer() == ShippingPayer.SENDER && shipment.codAmount().signum() == 0
+                    ? LEGACY_REQUEST_MAPPER : REQUEST_MAPPER;
+            var bytes = mapper.writeValueAsBytes(request);
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
         } catch (JsonProcessingException | NoSuchAlgorithmException exception) {
             throw new IllegalStateException("Cannot encode shipment request identity", exception);
