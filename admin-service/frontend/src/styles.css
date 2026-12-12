@@ -79,7 +79,7 @@ a { color: inherit; }
   position: sticky !important;
   top: 0;
   height: 100vh;
-  overflow: hidden;
+  overflow-x: hidden; overflow-y: auto;
   z-index: 40;
   background: var(--sf-navy) !important;
   box-shadow: 8px 0 32px rgba(11, 31, 58, .08);
@@ -546,3 +546,13 @@ a { color: inherit; }
 .shipper-brand > span:nth-child(2) span { color: #2563EB; }
 @media (max-width: 760px) { .shipper-brand > span:nth-child(2) { font-size: 21px; } }
 .shipper-brand > .ant-tag { margin-left: 6px; color: #2867D6; background: #EEF5FF; font-size: 8px; font-weight: 750; letter-spacing: .7px; }
+.stock-item-row {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(100px, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+}
+
+.stock-item-row > .ant-btn {
+  margin-top: 30px;
+}

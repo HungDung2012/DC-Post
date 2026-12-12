@@ -146,6 +146,9 @@ func (uc *ShipmentUsecase) GetPublicTracking(ctx context.Context, code string) (
 		result.CurrentWarehouse = &dto.PublicWarehouseLocation{WarehouseName: warehouse.Name, Address: warehouse.Address}
 	}
 	for _, event := range tracking.Events {
+		if event.AssignmentOnly {
+			continue
+		}
 		var area string
 		if warehouse := event.Warehouse; warehouse != nil {
 			area = warehouse.Name + ", " + warehouse.Address

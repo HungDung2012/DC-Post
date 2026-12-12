@@ -1,0 +1,6 @@
+# Override layered on manager-product-and-warehouse/docker-compose.yml.
+# Gives the verification stack its own network so the "api" and "postgres" DNS names
+# cannot collide with the developer's stack on dc-post-net.
+networks:
+  dc-post-net:
+    name: dcpost-verify-net

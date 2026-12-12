@@ -346,7 +346,6 @@ export function ShipmentDetailPage() {
             {receiptOpen && <ShipmentReceipt key={shipment.shipmentId} shipment={shipment} />}
             <div className={styles.statusGrid}>
               <StatusCard
-                neutral
                 icon={<Truck />}
                 label="Trạng thái vận chuyển"
                 value={
@@ -558,7 +557,7 @@ export function ShipmentDetailPage() {
                             </span>
                             <div className={styles.timelineBody}>
                               <div className={styles.timelineTitleLine}>
-                                <strong>{event.sourceStatus}</strong>
+                                <strong><StatusBadge value={event.sourceStatus} /></strong>
                               </div>
                               <time dateTime={event.occurredAt}>
                                 {dateTime(event.occurredAt)}
@@ -785,13 +784,11 @@ function StatusCard({
   label,
   value,
   note,
-  neutral = false,
 }: {
   icon: ReactNode;
   label: string;
   value: string | null;
   note: string;
-  neutral?: boolean;
 }) {
   return (
     <article className={styles.statusCard}>
@@ -799,11 +796,7 @@ function StatusCard({
       <div>
         <span>{label}</span>
         {value ? (
-          neutral ? (
-            <span className="status-badge status-neutral">{value}</span>
-          ) : (
-            <StatusBadge value={value} />
-          )
+          <StatusBadge value={value} />
         ) : (
           <span>Chưa có dữ liệu</span>
         )}

@@ -55,7 +55,8 @@ func (r *ShipmentRepository) GetPublicTracking(ctx context.Context, code string)
 		       GREATEST(s.updated_at, MAX(e.scanned_at) OVER ()), s.delivered_at,
 		       w.warehouse_name, COALESCE(w.address, ''),
 		       COALESCE(es.status_code, ''), COALESCE(es.status_name, ''), e.scanned_at,
-		       ew.warehouse_name, COALESCE(ew.address, '')
+		       ew.warehouse_name, COALESCE(ew.address, ''),
+		       e.assigned_shipper_id IS NOT NULL AND e.scanned_by = 0
 		FROM shipment_operations s
 		JOIN shipment_statuses ss ON ss.status_id = s.status_id
 		LEFT JOIN warehouses w ON w.warehouse_id = s.current_warehouse_id
@@ -85,7 +86,7 @@ func (r *ShipmentRepository) GetPublicTracking(ctx context.Context, code string)
 		var eventAddress string
 		if err := rows.Scan(&tracking.TrackingCode, &tracking.CurrentStatus, &tracking.CurrentStatusName,
 			&tracking.UpdatedAt, &tracking.DeliveredAt, &name, &address,
-			&event.StatusCode, &event.StatusName, &occurredAt, &eventName, &eventAddress); err != nil {
+			&event.StatusCode, &event.StatusName, &occurredAt, &eventName, &eventAddress, &event.AssignmentOnly); err != nil {
 			return domain.PublicShipmentTracking{}, err
 		}
 		if occurredAt != nil {

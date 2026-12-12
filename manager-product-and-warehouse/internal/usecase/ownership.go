@@ -34,7 +34,7 @@ type Pagination struct {
 type ParcelPage struct {
 	Items      []ComposedParcel `json:"items"`
 	Pagination Pagination       `json:"pagination"`
-	Summary    map[string]int   `json:"summary,omitempty"`
+	Summary    map[string]int   `json:"summary,omitzero"`
 }
 type AssignmentStatusRequest struct {
 	Status     string `json:"status"`

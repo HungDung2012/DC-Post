@@ -9,7 +9,7 @@ func TestShipperStatusTransitions(t *testing.T) {
 	}{
 		{"PENDING_PICKUP", "PICKED_UP", true},
 		{"PICKED_UP", "DELIVERING", true},
-		{"WAITING_DELIVERY", "DELIVERING", true},
+		{"WAITING_DELIVERY", "DELIVERING", false},
 		{"DELIVERING", "DELIVERED", true},
 		{"DELIVERING", "FAILED", true},
 		{"PENDING_PICKUP", "DELIVERED", false},

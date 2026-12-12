@@ -81,8 +81,9 @@ type PublicWarehouseLocation struct {
 }
 
 type PublicTrackingEvent struct {
-	StatusCode string
-	StatusName string
-	Warehouse  *PublicWarehouseLocation
-	OccurredAt time.Time
+	StatusCode     string
+	StatusName     string
+	Warehouse      *PublicWarehouseLocation
+	OccurredAt     time.Time
+	AssignmentOnly bool
 }

@@ -16,6 +16,11 @@ import {
 import type { MenuProps } from 'antd'
 import {
   AppstoreOutlined,
+  AuditOutlined,
+  BarcodeOutlined,
+  DatabaseOutlined,
+  InboxOutlined,
+  ShopOutlined,
   CarOutlined,
   ClockCircleOutlined,
   EnvironmentOutlined,
@@ -37,23 +42,38 @@ const { Sider, Header, Content } = Layout
 type NavItem = { key: string; label: string; icon: ReactNode }
 type NavGroup = { label: string; items: NavItem[] }
 
-const groups: NavGroup[] = [
-  { label: 'KHÔNG GIAN LÀM VIỆC', items: [{ key: '/', icon: <AppstoreOutlined />, label: 'Tổng quan' }] },
+const warehouseLinks: NavItem[] = [
+  { key: '/warehouses', icon: <ShopOutlined />, label: 'Kho & Bưu cục' },
+  { key: '/products', icon: <InboxOutlined />, label: 'Sản phẩm' },
+  { key: '/inventory', icon: <DatabaseOutlined />, label: 'Tồn kho & Giao dịch' },
+  { key: '/parcels', icon: <BarcodeOutlined />, label: 'Vận đơn & Quét hành trình' },
+]
+const profile: NavItem = { key: '/profile', icon: <UserOutlined />, label: 'Tài khoản của tôi' }
+const adminGroups: NavGroup[] = [
   {
-    label: 'QUẢN LÝ NHÂN SỰ',
+    label: 'Quản lý nhân sự & GPS',
     items: [
+      { key: '/', icon: <AppstoreOutlined />, label: 'Tổng quan' },
       { key: '/shippers', icon: <CarOutlined />, label: 'Nhân viên vận chuyển' },
       { key: '/users', icon: <TeamOutlined />, label: 'Quản lý tài khoản' },
-      { key: '/roles', icon: <SafetyCertificateOutlined />, label: 'Phân quyền Shipper' },
+      { key: '/roles', icon: <SafetyCertificateOutlined />, label: 'Phân quyền' },
       { key: '/tracking', icon: <EnvironmentOutlined />, label: 'Theo dõi GPS' },
+      { key: '/parcel-assignment', icon: <AuditOutlined />, label: 'Phân công kiện hàng' },
     ],
   },
-  { label: 'CÁ NHÂN', items: [{ key: '/profile', icon: <UserOutlined />, label: 'Tài khoản của tôi' }] },
+  { label: 'Quản lý Kho & Vận đơn', items: warehouseLinks },
+  { label: 'Cá nhân', items: [profile] },
 ]
-
-const allLinks = groups.flatMap(group => group.items)
-const titleByPath: Record<string, string> = Object.fromEntries(allLinks.map(item => [item.key, item.label]))
-
+const warehouseGroups: NavGroup[] = [
+  {
+    label: 'Quản lý Kho & Vận đơn',
+    items: [
+      { key: '/warehouse', icon: <AppstoreOutlined />, label: 'Tổng quan kho' },
+      ...warehouseLinks.map(item => ({ ...item, key: '/warehouse' + item.key })),
+    ],
+  },
+  { label: 'Cá nhân', items: [{ ...profile, key: '/warehouse/profile' }] },
+]
 function ShipFlowMark() {
   return <span className="shipflow-mark" aria-hidden="true"><i /><i /><i /></span>
 }
@@ -68,11 +88,15 @@ function Brand({ compact = false }: { compact?: boolean }) {
 }
 
 function SidebarContent({
+  groups,
+  caption,
   selected,
   collapsed,
   onNavigate,
   onClose,
 }: {
+  groups: NavGroup[]
+  caption: string
   selected: string
   collapsed: boolean
   onNavigate?: () => void
@@ -93,7 +117,7 @@ function SidebarContent({
     <div className="sidebar-inner">
       <div className="sidebar-brand-area">
         <div className="sidebar-brand-row"><Brand />{onClose && <Button type="text" className="sidebar-close-button" icon={<CloseOutlined />} onClick={onClose} aria-label="Đóng danh mục" />}</div>
-        {!collapsed && <div className="sidebar-brand-caption">QUẢN TRỊ VẬN HÀNH</div>}
+        {!collapsed && <div className="sidebar-brand-caption">{caption}</div>}
       </div>
       <Menu
         mode="inline"
@@ -118,6 +142,15 @@ function SidebarContent({
 }
 
 export default function AdminLayout() {
+  return <OperationsLayout />
+}
+
+export function OperationsLayout({ warehouse = false }: { warehouse?: boolean }) {
+  const groups = warehouse ? warehouseGroups : adminGroups
+  const links = useMemo(() => groups.flatMap(group => group.items), [groups])
+  const caption = warehouse ? 'VẬN HÀNH KHO' : 'QUẢN TRỊ VẬN HÀNH'
+  const workspace = warehouse ? 'Không gian kho' : 'Không gian quản trị'
+  const roleLabel = warehouse ? 'Nhân viên kho' : 'Quản trị viên'
   const [collapsed, setCollapsed] = useState(false)
   const [isMobile, setIsMobile] = useState(window.innerWidth < 992)
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -135,16 +168,15 @@ export default function AdminLayout() {
     return () => media.removeEventListener('change', update)
   }, [])
 
-  const selected = location.pathname === '/' ? '/' : `/${location.pathname.split('/')[1]}`
-  const currentTitle = titleByPath[selected] || 'Quản trị hệ thống'
-  const roleLabel = user?.roles?.some(role => role.role_name === 'Admin') ? 'Quản trị viên' : 'Nhân viên'
+  const selected = location.pathname.replace(/\/$/, '') || '/'
+  const currentTitle = links.find(item => item.key === selected)?.label ?? caption
   const dateLabel = new Intl.DateTimeFormat('vi-VN', {
     weekday: 'long', day: '2-digit', month: 'long', year: 'numeric',
   }).format(new Date())
 
-  const filteredLinks = useMemo(() => allLinks.filter(item =>
+  const filteredLinks = useMemo(() => links.filter(item =>
     item.label.toLocaleLowerCase('vi').includes(search.toLocaleLowerCase('vi')),
-  ), [search])
+  ), [links, search])
 
   const profileMenu: MenuProps['items'] = [
     { key: 'profile', icon: <UserOutlined />, label: 'Thông tin tài khoản' },
@@ -153,7 +185,7 @@ export default function AdminLayout() {
   ]
 
   const handleProfileMenu: MenuProps['onClick'] = ({ key }) => {
-    if (key === 'profile') navigate('/profile')
+    if (key === 'profile') navigate(warehouse ? '/warehouse/profile' : '/profile')
     if (key === 'logout') logout()
   }
 
@@ -172,7 +204,7 @@ export default function AdminLayout() {
         trigger={null}
         className={`app-sider ${isMobile ? 'app-sider-mobile-hidden' : ''}`}
       >
-        <SidebarContent selected={selected} collapsed={collapsed} />
+        <SidebarContent groups={groups} caption={caption} selected={selected} collapsed={collapsed} />
       </Sider>
 
       <Layout className="main-column">
@@ -188,7 +220,7 @@ export default function AdminLayout() {
               />
             </Tooltip>
             <div className="header-page-context">
-              <span className="header-overline">SHIPFLOW / QUẢN TRỊ</span>
+              <span className="header-overline">SHIPFLOW / {caption}</span>
               <strong>{currentTitle}</strong>
             </div>
           </div>
@@ -206,7 +238,7 @@ export default function AdminLayout() {
               <button type="button" className="header-user-button">
                 <Avatar size={40} className="header-avatar" icon={<UserOutlined />} />
                 <span className="header-user-copy">
-                  <strong>{user?.full_name || 'Quản trị viên'}</strong>
+                  <strong>{user?.full_name || roleLabel}</strong>
                   <small>{roleLabel}</small>
                 </span>
                 <span className="header-user-chevron">⌄</span>
@@ -218,12 +250,12 @@ export default function AdminLayout() {
         <Content className="main-workspace">
           <div className="content-topline">
             <div className="content-breadcrumb"><span>ShipFlow</span><span className="breadcrumb-slash">/</span><strong>{currentTitle}</strong></div>
-            <Tag bordered={false} className="workspace-status"><span className="status-pulse" /> Không gian quản trị</Tag>
+            <Tag bordered={false} className="workspace-status"><span className="status-pulse" /> {workspace}</Tag>
           </div>
           <div className="page-content"><Outlet /></div>
           <footer className="app-footer">
             <Brand compact />
-            <span>Quản lý nhân sự vận chuyển · {new Date().getFullYear()}</span>
+            <span>{caption} · {new Date().getFullYear()}</span>
           </footer>
         </Content>
       </Layout>
@@ -237,7 +269,7 @@ export default function AdminLayout() {
         className="shipflow-mobile-drawer"
         styles={{ body: { padding: 0, background: '#0B1F3A' }, header: { display: 'none' } }}
       >
-        <SidebarContent selected={selected} collapsed={false} onNavigate={() => setDrawerOpen(false)} onClose={() => setDrawerOpen(false)} />
+        <SidebarContent groups={groups} caption={caption} selected={selected} collapsed={false} onNavigate={() => setDrawerOpen(false)} onClose={() => setDrawerOpen(false)} />
       </Drawer>
 
       <Drawer

@@ -1,6 +1,9 @@
 import { createContext, useContext, useMemo, useState, useEffect } from 'react'
 import type { ReactNode } from 'react'
 import api from '../api/client'
+import { canUseSystem, hasAnyRole, isAdmin, isShipper, isWarehouseStaff } from './roles'
+import type { SystemRole } from './roles'
+import { clearSession, TOKEN_KEY, USER_KEY } from './session'
 
 export type CurrentUser = {
   user_id: number
@@ -18,16 +21,17 @@ type AuthContextValue = {
   login: (email: string, password: string) => Promise<CurrentUser>
   logout: () => void
   refreshUser: () => Promise<CurrentUser>
+  hasRole: (name: SystemRole) => boolean
+  isAdmin: boolean
+  isWarehouseStaff: boolean
+  isShipper: boolean
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
-const TOKEN_KEY = 'shipment_token'
-const USER_KEY = 'shipment_user'
-const canUseSystem = (user: CurrentUser) =>
-  user.roles?.some(role => role.role_name === 'Admin' || role.role_name === 'Shipper') ?? false
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<CurrentUser | null>(() => {
+    if (!localStorage.getItem(TOKEN_KEY)) return null
     const raw = localStorage.getItem(USER_KEY)
     try { return raw ? JSON.parse(raw) as CurrentUser : null } catch { return null }
   })
@@ -38,8 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     api.get('/auth/me').then(response => {
       const currentUser = response.data.data as CurrentUser
       if (!canUseSystem(currentUser)) {
-        localStorage.removeItem(TOKEN_KEY)
-        localStorage.removeItem(USER_KEY)
+        clearSession()
         setUser(null)
         return
       }
@@ -47,8 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.setItem(USER_KEY, JSON.stringify(currentUser))
     }).catch(() => {
       setUser(null)
-      localStorage.removeItem(TOKEN_KEY)
-      localStorage.removeItem(USER_KEY)
+      clearSession()
     }).finally(() => setLoading(false))
   }, [])
 
@@ -71,13 +73,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }
 
   const logout = () => {
-    localStorage.removeItem(TOKEN_KEY)
-    localStorage.removeItem(USER_KEY)
+    clearSession()
     setUser(null)
     window.location.href = '/login'
   }
 
-  const value = useMemo(() => ({ user, loading, login, logout, refreshUser }), [user, loading])
+  const value = useMemo(() => ({
+    user, loading, login, logout, refreshUser,
+    hasRole: (role: SystemRole) => hasAnyRole(user, [role]),
+    isAdmin: isAdmin(user),
+    isWarehouseStaff: isWarehouseStaff(user),
+    isShipper: isShipper(user),
+  }), [user, loading])
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 

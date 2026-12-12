@@ -32,3 +32,8 @@ Before implementing or editing any code, you MUST read and follow:
    - `manager-product-and-warehouse/docs/05_Implementation_Plan.md`
    - `manager-product-and-warehouse/docs/06_Codex_Execution_Plan.md`
    - `manager-product-and-warehouse/docs/07_Frontend_Codex_Plan.md`
+
+## Agent Tooling: pstack + Chrome DevTools (Optional helpers)
+Full guide: `manager-product-and-warehouse/docs/10_Agent_Tooling_pstack_and_Chrome_DevTools.md`. These tools never override the rules above (Scope Guard, TDD, DB rules).
+- **pstack skills** (`.agents/skills/`) are explicit-only: call `/<skill>` (Antigravity) or `$<skill>` (Codex). After TDD + green `go test ./...`: `no-comments` on the diff (then review `git diff`), `blast-radius` for risky changes, `interrogate` before merge, `principle-prove-it-works` before claiming done.
+- **Chrome DevTools** (MCP server `chrome-devtools` + CLI `chrome-devtools`): to verify UI/API behavior on `http://localhost:3000` (Docker) or `http://localhost:5173` (Vite), use the loop navigate → `take_snapshot` → interact → `list_console_messages` + `list_network_requests`. Always pass the correct `pageId` (`new_page` leaves `about:blank` as page 1). Localhost only, never log in to real accounts. Stop the CLI daemon with `chrome-devtools stop` when finished.

@@ -14,10 +14,28 @@ import (
 )
 
 type actorClaims struct {
-	UserID int    `json:"user_id"`
-	Email  string `json:"email"`
-	Role   string `json:"role"`
+	UserID int      `json:"user_id"`
+	Email  string   `json:"email"`
+	Role   string   `json:"role"`
+	Roles  []string `json:"roles"`
 	jwt.RegisteredClaims
+}
+
+func (claims actorClaims) actorRole() string {
+	role := ""
+	legacy := strings.ToUpper(strings.TrimSpace(claims.Role))
+	if legacy == "CUSTOMER" {
+		role = legacy
+	}
+	for _, claim := range append([]string{legacy}, claims.Roles...) {
+		switch strings.ToUpper(strings.TrimSpace(claim)) {
+		case "ADMIN":
+			return "ADMIN"
+		case "WAREHOUSESTAFF", "STAFF":
+			role = "STAFF"
+		}
+	}
+	return role
 }
 
 func JWTAuth(secret string) gin.HandlerFunc {
@@ -38,8 +56,9 @@ func JWTAuth(secret string) gin.HandlerFunc {
 			}
 			return key, nil
 		})
+		role := claims.actorRole()
 		if err != nil || !token.Valid || claims.UserID <= 0 || claims.UserID > math.MaxInt32 ||
-			strings.TrimSpace(claims.Email) == "" || strings.TrimSpace(claims.Role) == "" {
+			strings.TrimSpace(claims.Email) == "" || role == "" {
 			c.Abort()
 			response.JSONError(c, apperror.ErrUnauthorized)
 			return
@@ -47,7 +66,7 @@ func JWTAuth(secret string) gin.HandlerFunc {
 
 		c.Set("user_id", claims.UserID)
 		c.Set("email", claims.Email)
-		c.Set("role", claims.Role)
+		c.Set("role", role)
 		c.Next()
 	}
 }

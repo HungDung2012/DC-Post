@@ -263,10 +263,7 @@ export default function ResourcePage({
               style={{ width: 190 }}
               value={role}
               onChange={(value) => { setPage(1); setRole(value) }}
-              options={[
-                { value: 'Admin', label: 'Quản trị viên' },
-                { value: 'Shipper', label: 'Nhân viên vận chuyển' }
-              ]}
+              options={fields.find(field => field.name === 'roles')?.options}
             />
           )}
           <Button icon={<ReloadOutlined />} onClick={() => void load()} loading={loading}>
