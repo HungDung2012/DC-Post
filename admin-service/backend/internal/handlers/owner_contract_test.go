@@ -38,6 +38,27 @@ func TestAssignmentsUseWarehouseHTTPAndCanonicalContacts(t *testing.T) {
 	}
 }
 
+func TestShipperOrdersAcceptsEmptyWarehouseAssignments(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"success":true,"data":{"items":[],"pagination":{"page":1,"limit":10,"total":0},"summary":{}}}`))
+	}))
+	defer server.Close()
+	t.Setenv("WAREHOUSE_BASE_URL", server.URL)
+	t.Setenv("WAREHOUSE_API_KEY", "warehouse-key")
+	w := ownerRequest(ShipperOrders, "GET", "/shipper/orders", "")
+	var response struct {
+		Data       json.RawMessage `json:"data"`
+		Pagination struct {
+			Total int `json:"total"`
+		} `json:"pagination"`
+		Summary json.RawMessage `json:"summary"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || w.Code != http.StatusOK ||
+		string(response.Data) != "[]" || response.Pagination.Total != 0 || string(response.Summary) != "{}" {
+		t.Fatalf("want empty assignment list, got %d %s (%v)", w.Code, w.Body, err)
+	}
+}
+
 func TestStatusCommandIsActorScopedMappedAndIdempotent(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]string

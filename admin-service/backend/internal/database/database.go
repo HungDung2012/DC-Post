@@ -28,11 +28,16 @@ func env(key, fallback string) string {
 }
 
 func Connect() error {
-	return connectPostgres(func(dsn string) (*gorm.DB, error) { return gorm.Open(postgres.Open(dsn), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true}) })
+	return connectPostgres(func(dsn string) (*gorm.DB, error) {
+		return gorm.Open(postgres.Open(dsn), &gorm.Config{DisableForeignKeyConstraintWhenMigrating: true})
+	})
 }
 
 func connectPostgres(open func(string) (*gorm.DB, error)) error {
 	if err := validateSchemaConfig(env("DB_SCHEMA_MODE", "standalone"), env("DB_NAME", "shipment_admin")); err != nil {
+		return err
+	}
+	if _, err := configuredAdminEmail(); err != nil {
 		return err
 	}
 	host := env("DB_HOST", "localhost")
@@ -106,7 +111,19 @@ func Seed() error {
 	return withOwnedSchema(env("DB_SCHEMA_MODE", "standalone"), env("DB_NAME", "shipment_admin"), warehouseSchemaPresent, seedOwnedSchema)
 }
 
+func configuredAdminEmail() (string, error) {
+	email := strings.ToLower(env("ADMIN_EMAIL", "yourname@gmail.com"))
+	if !strings.HasSuffix(email, "@gmail.com") {
+		return "", errors.New("ADMIN_EMAIL phải sử dụng địa chỉ @gmail.com")
+	}
+	return email, nil
+}
+
 func seedOwnedSchema() error {
+	adminEmail, err := configuredAdminEmail()
+	if err != nil {
+		return err
+	}
 	return DB.Transaction(func(tx *gorm.DB) error {
 		for _, name := range []string{"Admin", "Shipper", "WarehouseStaff"} {
 			var role models.Role
@@ -115,10 +132,6 @@ func seedOwnedSchema() error {
 			}
 		}
 
-		adminEmail := strings.ToLower(strings.TrimSpace(env("ADMIN_EMAIL", "yourname@gmail.com")))
-		if !strings.HasSuffix(adminEmail, "@gmail.com") {
-			return errors.New("ADMIN_EMAIL phải sử dụng địa chỉ @gmail.com")
-		}
 		adminName := env("ADMIN_NAME", "Đinh Viết Chiến")
 
 		var admin models.User

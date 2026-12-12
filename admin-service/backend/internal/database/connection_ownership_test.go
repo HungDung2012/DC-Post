@@ -107,3 +107,33 @@ func TestConnectChecksActualSchemaBeforeExposingDatabase(t *testing.T) {
 		})
 	}
 }
+
+func TestConnectValidatesAdminEmailBeforeOpeningPostgres(t *testing.T) {
+	t.Setenv("DB_SCHEMA_MODE", "standalone")
+	t.Setenv("DB_NAME", "shipment_admin")
+	t.Setenv("DB_PORT", "5432")
+	openErr := errors.New("postgres open reached")
+	for _, tc := range []struct {
+		email string
+		valid bool
+	}{
+		{email: "fixture@example.test"},
+		{email: " Fixture@GMAIL.COM ", valid: true},
+	} {
+		t.Run(tc.email, func(t *testing.T) {
+			t.Setenv("ADMIN_EMAIL", tc.email)
+			opened := false
+			err := connectPostgres(func(string) (*gorm.DB, error) {
+				opened = true
+				return nil, openErr
+			})
+			if tc.valid {
+				if !opened || !errors.Is(err, openErr) {
+					t.Fatalf("valid email must reach PostgreSQL open, got %v", err)
+				}
+			} else if opened || err == nil || !strings.Contains(err.Error(), "ADMIN_EMAIL") {
+				t.Fatalf("invalid email must fail before PostgreSQL open, opened=%t err=%v", opened, err)
+			}
+		})
+	}
+}

@@ -22,7 +22,46 @@ func (s *assignmentStore) GetPublicTracking(ctx context.Context, code string) (d
 	if err != nil {
 		return domain.PublicShipmentTracking{}, err
 	}
-	return domain.PublicShipmentTracking{TrackingCode: code, CurrentStatus: status.Code}, nil
+	tracking := domain.PublicShipmentTracking{TrackingCode: code, CurrentStatus: status.Code}
+	for _, event := range s.events {
+		status, err := s.GetStatusByID(ctx, event.StatusID)
+		if err != nil {
+			return domain.PublicShipmentTracking{}, err
+		}
+		tracking.Events = append(tracking.Events, domain.PublicTrackingEvent{
+			StatusCode: status.Code, OccurredAt: event.ScannedAt,
+			AssignmentOnly: event.AssignedShipperID != nil && event.ScannedBy == 0,
+		})
+	}
+	return tracking, nil
+}
+
+func TestPublicTrackingOmitsAssignmentWithoutHidingStatusScans(t *testing.T) {
+	_, _, _, _, tx := setupUC01()
+	store := &assignmentStore{}
+	uc := NewShipmentUsecase(store, nil, tx)
+	attachOwners(t, uc)
+	request := parcelRequest()
+	request.TrackingCode = "CP-42"
+	if _, err := uc.SubmitCustomerParcel(t.Context(), "submit-42", request); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := uc.AssignCustomerParcelShipper(t.Context(), "CP-42", dto.AssignCustomerParcelShipperReq{ShipperUserID: 7}); err != nil {
+		t.Fatal(err)
+	}
+	public, err := uc.GetPublicTracking(t.Context(), "CP-42")
+	if err != nil || len(public.Events) != 1 || public.Events[0].StatusCode != "CREATED" || len(store.events) != 2 {
+		t.Fatalf("want one public CREATED event and two stored events, got %+v (%v), stored %+v", public.Events, err, store.events)
+	}
+	for _, key := range []string{"scan-1", "scan-2"} {
+		if _, err := uc.ScanTrackingEvent(t.Context(), Actor{UserID: 1, Role: RoleAdmin}, store.shipment.ID, dto.ScanTrackingEventReq{StatusCode: "IN_TRANSIT", RequestKey: key}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	public, err = uc.GetPublicTracking(t.Context(), "CP-42")
+	if err != nil || len(public.Events) != 3 || public.Events[1].StatusCode != "IN_TRANSIT" || public.Events[2].StatusCode != "IN_TRANSIT" {
+		t.Fatalf("want both public scans, got %+v (%v)", public.Events, err)
+	}
 }
 
 func TestParcelAssignmentAndPrivateTracking(t *testing.T) {

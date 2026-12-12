@@ -44,4 +44,18 @@ describe('HS256 JWT', () => {
     const payload = Buffer.from(JSON.stringify(external)).toString('base64url')
     expect(decodeJwt('Bearer e30.' + payload + '.signature')).toEqual(external)
   })
+
+  it.each([
+    { roles: ['Admin'], role: 'ADMIN' },
+    { roles: ['WarehouseStaff'], role: 'STAFF' },
+    { roles: ['Shipper', 'WarehouseStaff'], role: 'STAFF' },
+    { roles: ['  Staff  ', 'aDmIn'], role: 'ADMIN' },
+    { roles: ['Staff'], role: 'STAFF' },
+    { roles: ['Shipper'], role: null },
+    { roles: ['Admin', 1], role: null },
+  ])('decodes Portal roles $roles as $role', ({ roles, role }) => {
+    const external = { user_id: claims.user_id, email: claims.email, exp: claims.exp, iat: claims.iat }
+    const payload = Buffer.from(JSON.stringify({ ...external, roles })).toString('base64url')
+    expect(decodeJwt('Bearer e30.' + payload + '.signature')).toEqual(role ? { ...external, role } : null)
+  })
 })

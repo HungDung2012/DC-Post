@@ -31,6 +31,13 @@ function isActor(claims: Partial<ActorClaims>): claims is ActorClaims {
     typeof role === 'string' && role.trim() !== ''
 }
 
+function portalRole(roles: unknown): string | undefined {
+  if (!Array.isArray(roles) || !roles.every((role) => typeof role === 'string')) return undefined
+  const normalized = roles.map((role: string) => role.trim().toUpperCase())
+  if (normalized.includes('ADMIN')) return 'ADMIN'
+  if (normalized.includes('WAREHOUSESTAFF') || normalized.includes('STAFF')) return 'STAFF'
+}
+
 // Decodes claims for display. The API verifies the token on authenticated requests.
 export function decodeJwt(value: string): DecodedJwtClaims | null {
   const segments = normalizeBearerToken(value).split('.')
@@ -41,10 +48,11 @@ export function decodeJwt(value: string): DecodedJwtClaims | null {
     const claims: unknown = JSON.parse(new TextDecoder().decode(Uint8Array.from(payload, (char) => char.charCodeAt(0))))
     if (typeof claims !== 'object' || claims === null) return null
 
-    const { exp, iat, ...actor } = claims as Partial<JwtClaims>
+    const { exp, iat, role: legacyRole, roles, user_id, email } = claims as Partial<JwtClaims> & { roles?: unknown }
+    const role = typeof legacyRole === 'string' ? legacyRole : portalRole(roles)
+    const actor = { user_id, email, role }
     if (!isActor(actor) || typeof exp !== 'number' || !Number.isFinite(exp)) return null
-    const { user_id, email, role } = actor
-    return { user_id, email, role, exp, ...(typeof iat === 'number' && Number.isFinite(iat) ? { iat } : {}) }
+    return { ...actor, exp, ...(typeof iat === 'number' && Number.isFinite(iat) ? { iat } : {}) }
   } catch {
     return null
   }

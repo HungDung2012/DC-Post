@@ -113,6 +113,10 @@ func TestOperationalOwnershipPostgres(t *testing.T) {
 	if _, err = uc.AssignCustomerParcelShipper(ctx, "CP-LIVE", dto.AssignCustomerParcelShipperReq{ShipperUserID: 45}); err != nil {
 		t.Fatal(err)
 	}
+	public, err := uc.GetPublicTracking(ctx, "CP-LIVE")
+	if err != nil || len(public.Events) != 1 || public.Events[0].StatusCode != "CREATED" {
+		t.Fatalf("want one public CREATED event after assignment, got %+v (%v)", public.Events, err)
+	}
 	shipment, err := repo.GetByTrackingCode(ctx, "CP-LIVE")
 	if err != nil {
 		t.Fatal(err)
@@ -143,6 +147,10 @@ func TestOperationalOwnershipPostgres(t *testing.T) {
 	events, err := repo.ListTrackingEvents(ctx, shipment.ID)
 	if err != nil || len(events) != 5 || events[0].Note != "Recipient unavailable" || events[0].AssignedShipperID == nil || *events[0].AssignedShipperID != 45 {
 		t.Fatalf("event history roundtrip: %+v %v", events, err)
+	}
+	public, err = uc.GetPublicTracking(ctx, "CP-LIVE")
+	if err != nil || len(public.Events) != 4 || public.Events[0].StatusCode != "DELIVERY_FAILED" {
+		t.Fatalf("want four public milestones including the delivery result, got %+v (%v)", public.Events, err)
 	}
 	private, err := uc.GetInternalTracking(ctx, "CP-LIVE")
 	if err != nil || private.ExternalCustomerID == nil || *private.ExternalCustomerID != 9000000000 || private.ShipperUserID == nil {
