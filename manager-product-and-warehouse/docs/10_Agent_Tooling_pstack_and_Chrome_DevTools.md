@@ -139,3 +139,35 @@ Copy-Item "$(npm root -g)\chrome-devtools-mcp\skills\*" .agents\skills\ -Recurse
 | "path restricted to temp" | Ghi file vào repo hoặc `%TEMP%` (đã có `--workspace`), hoặc kiểm tra cờ `--workspace`. |
 | Chrome không tìm thấy | Thêm `--executablePath="C:\Program Files\Google\Chrome\Application\chrome.exe"`. |
 | Timeout khi khởi động (Codex) | Tăng `startup_timeout_sec` trong `~/.codex/config.toml`. |
+
+## 5. GitNexus: Code Knowledge Graph
+
+Antigravity và Codex dùng chung index GitNexus của `DC-Post` trong `.gitnexus/`. Git bỏ qua thư mục này. Cả hai client khai báo MCP `gitnexus` qua stdio và gọi trực tiếp bản npm global `gitnexus@1.6.9` bằng Node.js.
+
+```powershell
+node "C:\Users\Admin\AppData\Roaming\npm\node_modules\gitnexus\dist\cli\index.js" mcp
+```
+
+Antigravity đọc `~/.gemini/antigravity/mcp_config.json`. Dùng `codex mcp get gitnexus` để kiểm tra đăng ký bên Codex. Mở phiên mới sau khi cập nhật cấu hình để client nạp MCP. Nếu có nhiều repo đã index, chọn `DC-Post` trong lời gọi MCP.
+
+Chạy các lệnh CLI từ gốc repo.
+
+| Tác vụ | Tool MCP | Lệnh CLI |
+|---|---|---|
+| Kiểm tra trạng thái và làm mới index sau thay đổi lớn | `list_repos` liệt kê repo đã index | `gitnexus status`, `gitnexus analyze` |
+| Xem caller, callee và luồng của một symbol | `context` | `gitnexus context GetPublicTracking` |
+| Đánh giá phạm vi ảnh hưởng trước khi sửa symbol | `impact` với `direction: "upstream"` | `gitnexus impact GetPublicTracking --direction upstream` |
+| Tìm luồng theo khái niệm | `query` | `gitnexus query "public tracking"` |
+| Đối chiếu diff với symbol và luồng trước khi commit | `detect_changes` | `gitnexus detect-changes --scope all` |
+| Tìm đường đi giữa hai symbol | `trace` | `gitnexus trace <symbol-nguồn> <symbol-đích>` |
+| Truy vấn graph bằng Cypher | `cypher` | `gitnexus cypher "<truy vấn Cypher>"` |
+
+Khi nhiều symbol trùng tên, CLI `context` và `impact` nhận `--file` hoặc `--uid`. Với MCP, dùng `file_path` hoặc UID (`uid` cho `context`, `target_uid` cho `impact`). Ví dụ kiểm tra phương thức trong `ShipmentUsecase`.
+
+```powershell
+$trackingFile = 'manager-product-and-warehouse/internal/usecase/shipment_usecase.go'
+gitnexus context GetPublicTracking --file $trackingFile
+gitnexus impact GetPublicTracking --file $trackingFile --direction upstream
+```
+
+Bản Windows offline hiện thiếu extension FTS. Tìm kiếm từ khóa bằng `query` có thể trả về thiếu kết quả ở cả CLI lẫn MCP. Dùng `context` và `impact` khi biết tên symbol, `trace` để lần đường gọi, hoặc `cypher` để truy vấn trực tiếp graph. Các tool MCP tương ứng dùng được khi thiếu FTS.
