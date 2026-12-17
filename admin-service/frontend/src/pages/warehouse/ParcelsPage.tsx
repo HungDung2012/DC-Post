@@ -4,7 +4,7 @@ import {
 } from 'antd'
 import type { TableColumnsType } from 'antd'
 import { BarcodeOutlined } from '@ant-design/icons'
-import { createSearchParams, Link } from 'react-router-dom'
+import { createSearchParams, Link, useSearchParams } from 'react-router-dom'
 import warehouseApi from '../../api/warehouseClient'
 import { useAuth } from '../../auth/AuthContext'
 import { parcelAssignmentPath } from '../../auth/roles'
@@ -276,7 +276,14 @@ function ParcelDrawer({ code, onClose, onChanged }: { code: string; onClose: () 
 export default function ParcelsPage() {
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<string>()
-  const [code, setCode] = useState<string>()
+  const [params, setParams] = useSearchParams()
+  const code = params.get('code') || undefined
+  function setCode(value?: string) {
+    const next = new URLSearchParams(params)
+    if (value) next.set('code', value)
+    else next.delete('code')
+    setParams(next, { replace: true })
+  }
   const { query, pagination, reset } = useWarehousePagination()
   const loadPage = useCallback(async (signal: AbortSignal) => {
     const result = await warehouseApi.listCustomerParcels({ ...query, q: search || undefined }, signal)

@@ -15,8 +15,7 @@ import (
 )
 
 func TestWarehouseTransferRoutesRequireAuthentication(t *testing.T) {
-	router := NewRouter("jwt-test-secret", "service-key", handler.NewProductHandler(nil),
-		handler.NewWarehouseHandler(integrationWarehouseService{}), handler.NewShipmentHandler(integrationShipmentService{t: t}))
+	router := NewRouter("jwt-test-secret", "service-key", handler.NewWarehouseHandler(integrationWarehouseService{}), handler.NewShipmentHandler(integrationShipmentService{t: t}))
 	for _, tc := range []struct{ method, path string }{
 		{"POST", "/api/v1/shipments/70/plan-route"},
 		{"POST", "/api/v1/shipments/70/receive-warehouse"},
@@ -27,6 +26,20 @@ func TestWarehouseTransferRoutesRequireAuthentication(t *testing.T) {
 		router.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
 		if rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s %s: got %d, want 401", tc.method, tc.path, rec.Code)
+		}
+	}
+}
+
+func TestRetiredSKURoutesReturnNotFound(t *testing.T) {
+	router := NewRouter("jwt-test-secret", "service-key", handler.NewWarehouseHandler(nil), handler.NewShipmentHandler(nil))
+	for _, tc := range []struct{ method, path string }{
+		{"GET", "/products"}, {"POST", "/products"}, {"GET", "/products/1"}, {"PUT", "/products/1"},
+		{"POST", "/inventory/import"}, {"POST", "/inventory/export"}, {"POST", "/inventory/adjust"},
+	} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(tc.method, "/api/v1"+tc.path, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s %s: got %d, want 404", tc.method, tc.path, rec.Code)
 		}
 	}
 }
@@ -63,7 +76,7 @@ func (s integrationTransferService) ListTransferWarehouses(context.Context) ([]d
 
 func TestWarehouseTransferRoutesBindAuthenticatedCommands(t *testing.T) {
 	const secret, key = "jwt-test-secret", "service-key"
-	router := NewRouter(secret, key, handler.NewProductHandler(nil), handler.NewWarehouseHandler(integrationWarehouseService{}),
+	router := NewRouter(secret, key, handler.NewWarehouseHandler(integrationWarehouseService{}),
 		handler.NewShipmentHandler(integrationTransferService{integrationShipmentService{t: t}}))
 	token := func(role string) string {
 		t.Helper()
@@ -151,7 +164,7 @@ func (s integrationShipmentService) GetCustomerShipmentSummary(_ context.Context
 
 func TestCustomerIntegrationRoutes(t *testing.T) {
 	const key = "customer-integration-test-key"
-	router := NewRouter("jwt-test-secret", key, handler.NewProductHandler(nil), handler.NewWarehouseHandler(integrationWarehouseService{}),
+	router := NewRouter("jwt-test-secret", key, handler.NewWarehouseHandler(integrationWarehouseService{}),
 		handler.NewShipmentHandler(integrationShipmentService{t: t}))
 	for _, test := range []struct {
 		method, path, body string
@@ -218,7 +231,7 @@ func (s *counterSubmissionService) SubmitCustomerParcel(_ context.Context, key s
 
 func TestCounterSubmissionRequiresInternalKeyAndBindsHonestIdentity(t *testing.T) {
 	service := &counterSubmissionService{}
-	router := NewRouter("jwt-test-secret", "test-key", handler.NewProductHandler(nil), handler.NewWarehouseHandler(nil),
+	router := NewRouter("jwt-test-secret", "test-key", handler.NewWarehouseHandler(nil),
 		handler.NewShipmentHandler(service))
 	for _, test := range []struct {
 		key  string
@@ -244,7 +257,7 @@ func (emptyCancellationService) CancelCustomerParcel(_ context.Context, code, ke
 }
 
 func TestCancelCustomerParcelAllowsEmptyBodyWithoutContentLength(t *testing.T) {
-	router := NewRouter("jwt-test-secret", "test-key", handler.NewProductHandler(nil), handler.NewWarehouseHandler(nil),
+	router := NewRouter("jwt-test-secret", "test-key", handler.NewWarehouseHandler(nil),
 		handler.NewShipmentHandler(emptyCancellationService{}))
 	tests := []struct {
 		body string

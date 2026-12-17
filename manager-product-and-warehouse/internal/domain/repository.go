@@ -12,33 +12,11 @@ type Page struct {
 	Offset int
 }
 
-type ProductFilter struct {
+type WarehouseEventFilter struct {
 	Page
-	Search string
-}
-
-type InventoryFilter struct {
-	Page
-	Search   string
-	LowStock bool
-}
-
-type InventoryTransactionFilter struct {
-	Page
-	WarehouseID     *int
-	ProductID       *int
-	ShipmentID      *int
-	PerformedBy     *int
-	TransactionType string
-	From            *time.Time // Inclusive.
-	Before          *time.Time // Exclusive.
-}
-
-type ProductRepository interface {
-	Create(ctx context.Context, product *Product) error
-	GetByID(ctx context.Context, id int) (*Product, error)
-	List(ctx context.Context, filter ProductFilter) ([]Product, int, error)
-	Update(ctx context.Context, product *Product) error
+	TrackingCode string
+	From         *time.Time // Inclusive.
+	Before       *time.Time // Exclusive.
 }
 
 type WarehouseRepository interface {
@@ -52,16 +30,6 @@ type WarehouseRepository interface {
 	AssignStaff(ctx context.Context, staff WarehouseStaff) error
 	RemoveStaff(ctx context.Context, staff WarehouseStaff) error
 	HasStaff(ctx context.Context, warehouseID, userID int) (bool, error)
-
-	ListInventory(ctx context.Context, warehouseID int, filter InventoryFilter) ([]Inventory, int, error)
-	// LockInventoryForUpdate requires a transaction and locks existing rows
-	// in ascending product ID order. Missing products are omitted.
-	LockInventoryForUpdate(ctx context.Context, warehouseID int, productIDs []int) (map[int]*Inventory, error)
-	// EnsureInventory creates an empty row if absent and preserves any existing row.
-	EnsureInventory(ctx context.Context, warehouseID, productID int) error
-	UpdateInventory(ctx context.Context, inventory *Inventory) error
-	CreateInventoryTransaction(ctx context.Context, transaction *InventoryTransaction) error
-	ListInventoryTransactions(ctx context.Context, filter InventoryTransactionFilter) ([]InventoryTransaction, int, error)
 }
 
 type ShipmentRepository interface {

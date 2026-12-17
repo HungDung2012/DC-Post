@@ -35,7 +35,7 @@ func TestEmptyShipperAssignmentsIncludeJSONSummary(t *testing.T) {
 	defer owners.Close()
 	service := usecase.NewShipmentUsecase(emptyAssignmentStore{}, nil, nil)
 	service.SetOwners(owner.NewCustomer(owners.URL, "customer-key", owners.Client()), owner.NewStaff(owners.URL, "staff-key", owners.Client()))
-	router := delivery.NewRouter(jwtSecret, "internal-secret", handler.NewProductHandler(nil), handler.NewWarehouseHandler(nil), handler.NewShipmentHandler(service))
+	router := delivery.NewRouter(jwtSecret, "internal-secret", handler.NewWarehouseHandler(nil), handler.NewShipmentHandler(service))
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/internal/shippers/7/assignments", nil)
 	req.Header.Set("X-API-Key", "internal-secret")
 	w := httptest.NewRecorder()
@@ -54,7 +54,7 @@ func TestEmptyShipperAssignmentsIncludeJSONSummary(t *testing.T) {
 }
 
 func TestOwnershipRoutesRetireSKUAndFailClosedWithoutCanonicalOwner(t *testing.T) {
-	router := delivery.NewRouter(jwtSecret, "internal-secret", handler.NewProductHandler(nil), handler.NewWarehouseHandler(nil), handler.NewShipmentHandler(usecase.NewShipmentUsecase(nil, nil, nil)))
+	router := delivery.NewRouter(jwtSecret, "internal-secret", handler.NewWarehouseHandler(nil), handler.NewShipmentHandler(usecase.NewShipmentUsecase(nil, nil, nil)))
 	expectResponse(t, request(t, router, "GET", "/api/v1/customer-parcels", "", ""), 401, "ERR_UNAUTHORIZED")
 	expectResponse(t, request(t, router, "GET", "/api/v1/customer-parcels", "CUSTOMER", ""), 403, "ERR_FORBIDDEN")
 	expectResponse(t, request(t, router, "GET", "/api/v1/customer-parcels", "STAFF", ""), 503, "ERR_OWNER_UNAVAILABLE")

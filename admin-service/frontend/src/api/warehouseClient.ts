@@ -86,18 +86,10 @@ export function createWarehouseClient(
     assignStaff: (id: number, data: DTO.AssignStaffReq) => write<null>('POST', '/warehouses/' + id + '/staff', data),
     removeStaff: (id: number, userId: number) => write<null>('DELETE', '/warehouses/' + id + '/staff/' + userId),
 
-    listProducts: (query: DTO.ProductListQuery = {}, signal?: AbortSignal) =>
-      list<DTO.Product>('/products', query, signal),
-    createProduct: (data: DTO.CreateProductReq) => write<DTO.Product>('POST', '/products', data),
-    updateProduct: (id: number, data: DTO.UpdateProductReq) => write<DTO.Product>('PUT', '/products/' + id, data),
-
     listWarehouseInventory: (id: number, query: DTO.InventoryListQuery = {}, signal?: AbortSignal) =>
-      list<DTO.Inventory>('/warehouses/' + id + '/inventory', query, signal),
-    importStock: (data: DTO.ImportStockReq) => write<DTO.StockChangeResponse>('POST', '/inventory/import', data),
-    exportStock: (data: DTO.ExportStockReq) => write<DTO.StockChangeResponse>('POST', '/inventory/export', data),
-    adjustStock: (data: DTO.AdjustStockReq) => write<DTO.StockChangeResponse>('POST', '/inventory/adjust', data),
-    listInventoryTransactions: (query: DTO.InventoryTxFilter = {}, signal?: AbortSignal) =>
-      list<DTO.InventoryTransaction>('/inventory/transactions', query, signal),
+      list<DTO.WarehouseInventoryParcel>('/warehouses/' + id + '/inventory', query, signal),
+    listWarehouseEvents: (id: number, query: DTO.WarehouseEventQuery = {}, signal?: AbortSignal) =>
+      list<DTO.WarehouseEvent>('/warehouses/' + id + '/events', query, signal),
 
     listCustomerParcels: (query: DTO.CustomerParcelQuery = {}, signal?: AbortSignal) =>
       get<DTO.CustomerParcelPage>('/customer-parcels', query, signal),

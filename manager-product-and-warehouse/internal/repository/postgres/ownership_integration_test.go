@@ -304,4 +304,7 @@ func TestOperationalOwnershipPostgres(t *testing.T) {
 			t.Fatalf("offer status=%q err=%v", offerStatus, err)
 		}
 	})
+	t.Run("warehouse inventory and history read operational tables", func(t *testing.T) {
+		verifyWarehouseInventoryQueries(t, pool)
+	})
 }

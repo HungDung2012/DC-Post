@@ -11,7 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func NewRouter(secret, internalAPIKey string, products *handler.ProductHandler, warehouses *handler.WarehouseHandler, shipments *handler.ShipmentHandler) *gin.Engine {
+func NewRouter(secret, internalAPIKey string, warehouses *handler.WarehouseHandler, shipments *handler.ShipmentHandler) *gin.Engine {
 	router := gin.New()
 	router.Use(middleware.RecoveryLogger(), middleware.CORS())
 	router.GET("/health", func(c *gin.Context) {
@@ -43,14 +43,8 @@ func NewRouter(secret, internalAPIKey string, products *handler.ProductHandler, 
 	internal.POST("/shippers/:staff_id/offers/:shipment_id/decline", shipments.DeclineShipperOffer)
 
 	api := router.Group("/api/v1", middleware.JWTAuth(secret))
-	allRoles := middleware.RequireRoles(usecase.RoleStaff, usecase.RoleAdmin)
 	staffOrAdmin := middleware.RequireRoles(usecase.RoleStaff, usecase.RoleAdmin)
 	adminOnly := middleware.RequireRoles(usecase.RoleAdmin)
-
-	api.POST("/products", staffOrAdmin, products.Create)
-	api.GET("/products", allRoles, products.List)
-	api.GET("/products/:id", allRoles, products.GetByID)
-	api.PUT("/products/:id", staffOrAdmin, products.Update)
 
 	api.POST("/warehouses", adminOnly, warehouses.CreateWarehouse)
 	api.GET("/warehouses", staffOrAdmin, warehouses.ListWarehouses)
@@ -58,10 +52,7 @@ func NewRouter(secret, internalAPIKey string, products *handler.ProductHandler, 
 	api.POST("/warehouses/:id/staff", adminOnly, warehouses.AssignStaff)
 	api.DELETE("/warehouses/:id/staff/:user_id", adminOnly, warehouses.RemoveStaff)
 	api.GET("/warehouses/:warehouse_id/inventory", staffOrAdmin, warehouses.GetWarehouseInventory)
-	api.POST("/inventory/import", staffOrAdmin, warehouses.ImportStock)
-	api.POST("/inventory/export", staffOrAdmin, warehouses.ExportManualStock)
-	api.POST("/inventory/adjust", staffOrAdmin, warehouses.AdjustStock)
-	api.GET("/inventory/transactions", staffOrAdmin, warehouses.ListInventoryTransactions)
+	api.GET("/warehouses/:warehouse_id/events", staffOrAdmin, warehouses.ListWarehouseEvents)
 
 	api.GET("/customer-parcels", staffOrAdmin, shipments.ListCustomerParcels)
 	api.GET("/customer-parcels/:tracking_code", staffOrAdmin, shipments.GetCustomerParcel)

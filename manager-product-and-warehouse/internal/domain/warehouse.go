@@ -1,16 +1,5 @@
 package domain
 
-import "time"
-
-const (
-	TxTypeImport  = "IMPORT"
-	TxTypeExport  = "EXPORT"
-	TxTypeReserve = "RESERVE"
-	TxTypeRelease = "RELEASE"
-	TxTypeReturn  = "RETURN"
-	TxTypeAdjust  = "ADJUST"
-)
-
 type Warehouse struct {
 	ID            int
 	Name          string
@@ -37,25 +26,16 @@ type WarehouseStaff struct {
 	UserID      int
 }
 
-type Inventory struct {
-	ID               int
-	WarehouseID      int
-	ProductID        int
-	Quantity         int
-	ReservedQuantity int
+type WarehouseParcel struct {
+	Shipment
+	StatusCode        string
+	NextWarehouseName string
 }
 
-func (i Inventory) AvailableQuantity() int {
-	return i.Quantity - i.ReservedQuantity
-}
-
-type InventoryTransaction struct {
-	ID              int
-	ProductID       int
-	WarehouseID     int
-	ShipmentID      *int
-	PerformedBy     int
-	TransactionType string
-	Quantity        int
-	CreatedAt       time.Time
+type WarehouseEvent struct {
+	ShipmentTrackingEvent
+	TrackingCode  string
+	WarehouseName string
+	StatusCode    string
+	StatusName    string
 }

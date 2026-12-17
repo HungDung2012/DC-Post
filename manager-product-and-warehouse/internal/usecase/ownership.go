@@ -256,7 +256,7 @@ func (uc *ShipmentUsecase) ListAssignments(ctx context.Context, staffID, page, l
 	for _, s := range all {
 		codes = append(codes, s.TrackingCode)
 	}
-	owners, err := uc.assignmentParcels(ctx, codes)
+	owners, err := batchCustomerParcels(ctx, uc.customer, codes)
 	if err != nil {
 		return result, err
 	}
@@ -301,10 +301,10 @@ func (uc *ShipmentUsecase) ListAssignments(ctx context.Context, staffID, page, l
 	return result, nil
 }
 
-func (uc *ShipmentUsecase) assignmentParcels(ctx context.Context, codes []string) (map[string]owner.Parcel, error) {
+func batchCustomerParcels(ctx context.Context, customer *owner.Customer, codes []string) (map[string]owner.Parcel, error) {
 	owners := make(map[string]owner.Parcel, len(codes))
 	for offset := 0; offset < len(codes); offset += 100 {
-		items, err := uc.customer.Batch(ctx, codes[offset:min(offset+100, len(codes))])
+		items, err := customer.Batch(ctx, codes[offset:min(offset+100, len(codes))])
 		if err != nil {
 			return nil, err
 		}
@@ -340,7 +340,7 @@ func (uc *ShipmentUsecase) pendingParcelOffers(ctx context.Context, store domain
 			result = append(result, PendingParcelOffer{ComposedParcel: ComposedParcel{Operation: op}, OfferID: offer.ID, OfferedAt: offer.OfferedAt})
 		}
 	}
-	owners, err := uc.assignmentParcels(ctx, codes)
+	owners, err := batchCustomerParcels(ctx, uc.customer, codes)
 	if err != nil {
 		return nil, err
 	}

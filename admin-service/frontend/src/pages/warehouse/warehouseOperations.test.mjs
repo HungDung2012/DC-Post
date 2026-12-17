@@ -61,16 +61,6 @@ test('shipment charges support snapshots that omit payer, COD or the total', asy
   assert.equal(shipmentCharges({ shippingFee: 25000, shippingPayer: 'SENDER', codAmount: 150000 }).recipientCollectAmount, 150000)
 })
 
-test('stock adjustment preserves zero and stock imports preserve all submitted items', async () => {
-  const { stockRequest } = await operations()
-  assert.deepEqual(stockRequest('adjust', 12, { product_id: 2, actual_quantity: 0 }), {
-    warehouse_id: 12, product_id: 2, actual_quantity: 0,
-  })
-  const items = [{ product_id: 2, quantity: 3 }, { product_id: 5, quantity: 1 }]
-  assert.deepEqual(stockRequest('import', 12, { items }), { warehouse_id: 12, items })
-  assert.deepEqual(stockRequest('export', 12, { items }), { warehouse_id: 12, items })
-})
-
 test('scan retries reuse the request key only for the same payload', async () => {
   const { scanRequest } = await operations()
   const body = { status_code: 'DELIVERY_FAILED', note: '  Không liên hệ được  ' }

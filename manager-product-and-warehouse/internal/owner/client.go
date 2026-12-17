@@ -26,12 +26,15 @@ type Contact struct {
 	Lng     *float64 `json:"longitude"`
 }
 type Snapshot struct {
-	TrackingCode       string    `json:"trackingCode"`
-	Sender             Contact   `json:"sender"`
-	Recipient          Contact   `json:"recipient"`
-	PickupMethod       string    `json:"pickupMethod"`
-	DropOffWarehouseID *int      `json:"dropOffWarehouseId"`
-	CreatedAt          time.Time `json:"createdAt"`
+	TrackingCode       string  `json:"trackingCode"`
+	Sender             Contact `json:"sender"`
+	Recipient          Contact `json:"recipient"`
+	PickupMethod       string  `json:"pickupMethod"`
+	DropOffWarehouseID *int    `json:"dropOffWarehouseId"`
+	Items              []struct {
+		Name string `json:"name"`
+	} `json:"items"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 // Parcel retains the exact canonical payload, including fields unknown to Warehouse.

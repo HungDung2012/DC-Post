@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -100,8 +101,59 @@ func TestPostgresOwnershipRequiresCanonicalReconciliation(t *testing.T) {
 			t.Fatalf("%s history lost: %d %v", table, rows, err)
 		}
 	}
-	if err = conn.QueryRow(ctx, "SELECT count(*) FROM information_schema.tables WHERE table_schema=current_schema() AND table_type='BASE TABLE'").Scan(&rows); err != nil || rows != 9 {
-		t.Fatalf("expected nine owner tables: %d %v", rows, err)
+	files, err := filepath.Glob("*.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		if file > "000006_single_domain_ownership.up.sql" {
+			applyMigrationFile(t, conn, ctx, file)
+		}
+	}
+	assertWarehouseTables(t, conn, ctx, warehouseOwnerTables)
+	for _, table := range []string{"shipment_operations", "shipment_tracking_events", "shipment_idempotency_records"} {
+		if err = conn.QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&rows); err != nil || rows != 1 {
+			t.Fatalf("%s history lost during SKU retirement: %d %v", table, rows, err)
+		}
+	}
+	var constraints int
+	constraintQuery := `SELECT count(*) FROM pg_constraint c JOIN pg_namespace n ON n.oid=c.connamespace
+		WHERE n.nspname=current_schema() AND c.contype IN ('f', 'c')`
+	if err = conn.QueryRow(ctx, constraintQuery).Scan(&constraints); err != nil || constraints != 0 {
+		t.Fatalf("expected no FOREIGN KEY or CHECK constraints: %d %v", constraints, err)
+	}
+	applyMigrationFile(t, conn, ctx, "000010_drop_sku_products_and_inventory.down.sql")
+	previous := append(slices.Clone(warehouseOwnerTables), retiredSKUTables...)
+	slices.Sort(previous)
+	assertWarehouseTables(t, conn, ctx, previous)
+	if err = conn.QueryRow(ctx, constraintQuery).Scan(&constraints); err != nil || constraints != 0 {
+		t.Fatalf("SKU rollback added FOREIGN KEY or CHECK constraints: %d %v", constraints, err)
+	}
+	applyMigrationFile(t, conn, ctx, "000010_drop_sku_products_and_inventory.up.sql")
+	assertWarehouseTables(t, conn, ctx, warehouseOwnerTables)
+}
+
+func applyMigrationFile(t *testing.T, conn *pgx.Conn, ctx context.Context, file string) {
+	t.Helper()
+	sql, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, string(sql)); err != nil {
+		t.Fatalf("migration %s: %v", file, err)
+	}
+}
+
+func assertWarehouseTables(t *testing.T, conn *pgx.Conn, ctx context.Context, expected []string) {
+	t.Helper()
+	rows, err := conn.Query(ctx, `SELECT table_name FROM information_schema.tables
+		WHERE table_schema=current_schema() AND table_type='BASE TABLE' ORDER BY table_name COLLATE "C"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tables, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil || !slices.Equal(tables, expected) {
+		t.Fatalf("tables=%v want=%v err=%v", tables, expected, err)
 	}
 }
 

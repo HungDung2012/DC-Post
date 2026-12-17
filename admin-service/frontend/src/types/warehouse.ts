@@ -31,29 +31,6 @@ export interface DateRangeQuery {
   to_date?: string
 }
 
-export interface CreateProductReq extends UpdateProductReq {
-  product_code: string
-}
-
-export interface UpdateProductReq {
-  product_name: string
-  unit_price: number
-}
-
-export interface ProductListQuery extends PageQuery {
-  search?: string
-}
-
-export interface ProductSummary {
-  product_id: number
-  product_code: string
-  product_name: string
-}
-
-export interface Product extends ProductSummary {
-  unit_price: number
-}
-
 interface WarehouseLocation {
   latitude?: number | null
   longitude?: number | null
@@ -86,69 +63,30 @@ export interface Warehouse extends WarehouseSummary {
   is_drop_off: boolean
 }
 
+export type InventoryMode = 'stored' | 'pending_receive'
+
 export interface InventoryListQuery extends PageQuery {
+  mode?: InventoryMode
   search?: string
-  low_stock?: boolean
 }
 
-export interface Inventory extends WarehouseSummary {
-  inventory_id: number
-  product: Product
-  quantity: number
-  reserved_quantity: number
-  available_quantity: number
+export interface WarehouseInventoryParcel {
+  customer: CustomerParcel['customer']
+  operation: Pick<ShipmentOperation, 'shipment_id' | 'tracking_code' | 'current_status' | 'current_warehouse_id'
+    | 'next_warehouse_id' | 'pending_receive_warehouse_id' | 'shipper_id' | 'assignment_status' | 'updated_at'>
+    & { next_warehouse_name: string }
 }
 
-export interface StockItem {
-  product_id: number
-  quantity: number
+export interface WarehouseEventQuery extends PageQuery, DateRangeQuery {
+  tracking_code?: string
 }
 
-export interface ImportStockReq {
+export interface WarehouseEvent extends ShipmentTrackingEvent {
+  shipment_id: number
+  tracking_code: string
   warehouse_id: number
-  items: StockItem[]
-}
-
-export type ExportStockReq = ImportStockReq
-
-export interface AdjustStockReq {
-  warehouse_id: number
-  product_id: number
-  actual_quantity: number
-}
-
-export interface StockChange {
-  transaction_id: number
-  product_id: number
-  transaction_type: string
-  quantity: number
-  new_stock_quantity: number
-  created_at: string
-}
-
-export interface StockChangeResponse {
-  warehouse_id: number
-  performed_by: number
-  transactions: StockChange[]
-}
-
-export interface InventoryTxFilter extends PageQuery, DateRangeQuery {
-  warehouse_id?: number
-  product_id?: number
-  shipment_id?: number
-  performed_by?: number
-  transaction_type?: string
-}
-
-export interface InventoryTransaction {
-  transaction_id: number
-  warehouse: WarehouseSummary
-  product: ProductSummary
-  shipment_id: number | null
-  performed_by: number
-  transaction_type: string
-  quantity: number
-  created_at: string
+  warehouse_name: string
+  assigned_shipper_id: number | null
 }
 
 export interface CustomerContact {

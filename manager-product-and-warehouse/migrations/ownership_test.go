@@ -6,6 +6,19 @@ import (
 	"testing"
 )
 
+var warehouseOwnerTables = []string{
+	"shipment_assignment_offers",
+	"shipment_idempotency_records",
+	"shipment_operations",
+	"shipment_statuses",
+	"shipment_tracking_events",
+	"shipment_transfer_legs",
+	"warehouse_staff",
+	"warehouses",
+}
+
+var retiredSKUTables = []string{"inventory_transactions", "inventory", "products"}
+
 func TestOwnershipRetirementIsGuardedAndDoesNotDropOperationalHistory(t *testing.T) {
 	b, err := os.ReadFile("000006_single_domain_ownership.up.sql")
 	if err != nil {

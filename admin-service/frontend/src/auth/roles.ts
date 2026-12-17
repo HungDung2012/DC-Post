@@ -32,5 +32,5 @@ export function parcelAssignmentPath(user: Account) {
 export function warehouseAdminRedirect(user: Account, pathname: string) {
   if (!isAdmin(user)) return undefined
   const target = pathname.slice('/warehouse'.length).replace(/\/$/, '')
-  return ['/warehouses', '/products', '/inventory', '/parcels', '/profile', '/parcel-assignment'].includes(target) ? target : '/'
+  return ['/warehouses', '/inventory', '/parcels', '/profile', '/parcel-assignment'].includes(target) ? target : '/'
 }

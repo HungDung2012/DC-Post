@@ -6,6 +6,15 @@ Warehouse sở hữu: products, warehouses, warehouse_staff, inventory,
 inventory_transactions, shipment_operations, shipment_statuses,
 shipment_tracking_events, shipment_idempotency_records.
 
+`000010_drop_sku_products_and_inventory` xóa danh mục SKU, tồn kho thủ công và
+lịch sử giao dịch SKU. Sau migration này, Warehouse sở hữu 8 bảng nghiệp vụ
+`warehouses`, `warehouse_staff`, `shipment_operations`, `shipment_statuses`,
+`shipment_tracking_events`, `shipment_idempotency_records`,
+`shipment_assignment_offers` và `shipment_transfer_legs`.
+
+Sao lưu và xuất dữ liệu ba bảng SKU trước khi nâng cấp DB đang sử dụng.
+Rollback `000010` tạo lại ba bảng rỗng. Dữ liệu cũ cần được khôi phục từ bản sao lưu.
+
 ## Trước khi chạy trên DB hiện có
 
 1. Dừng ghi/tiếp nhận/đồng bộ và tạm dừng phân công; chụp backup toàn bộ Warehouse,
@@ -62,6 +71,6 @@ migration Customer trong thay đổi này.
 go test ./migrations -run TestPostgresOwnership -count=1
 ```
 
-Các case tạo schema riêng, chạy toàn bộ lịch sử và kiểm tra: chặn snapshot chưa
-đối soát, bảo toàn dữ liệu sau đối soát, đúng 9 bảng và không cho cờ đối soát bỏ
-qua tồn đang giữ chỗ. Không đặt DSN của DB ứng dụng đang sử dụng.
+Các case tạo schema riêng để kiểm tra chặn snapshot chưa đối soát, bảo toàn dữ
+liệu vận hành, đúng 8 bảng sau `000010`, rollback schema SKU và điều kiện chặn ở
+`000006` khi còn tồn đang giữ chỗ. Không đặt DSN của DB ứng dụng đang sử dụng.

@@ -20,7 +20,6 @@ import WarehouseLayout from './components/WarehouseLayout'
 import ParcelAssignment from './pages/ParcelAssignment'
 import WarehouseDashboard from './pages/warehouse/WarehouseDashboard'
 import WarehousesPage from './pages/warehouse/WarehousesPage'
-import ProductsPage from './pages/warehouse/ProductsPage'
 import InventoryPage from './pages/warehouse/InventoryPage'
 import ParcelsPage from './pages/warehouse/ParcelsPage'
 
@@ -45,7 +44,6 @@ export default function App() {
           <Route path="/tracking" element={<TrackingMap />} />
           <Route path="/parcel-assignment" element={<ParcelAssignment />} />
           <Route path="/warehouses" element={<WarehousesPage />} />
-          <Route path="/products" element={<ProductsPage />} />
           <Route path="/inventory" element={<InventoryPage />} />
           <Route path="/parcels" element={<ParcelsPage />} />
         </Route>
@@ -54,8 +52,7 @@ export default function App() {
         <Route element={<WarehouseLayout />}>
           <Route index element={<WarehouseDashboard />} />
           <Route path="warehouses" element={<WarehousesPage />} />
-          <Route path="products" element={<ProductsPage />} />
-          <Route path="inventory" element={<InventoryPage />} />
+          <Route path="inventory" element={<InventoryPage parcelPath="/warehouse/parcels" />} />
           <Route path="parcels" element={<ParcelsPage />} />
           <Route path="parcel-assignment" element={<ParcelAssignment />} />
           <Route path="profile" element={<Profile />} />

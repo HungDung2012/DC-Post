@@ -19,7 +19,6 @@ import {
   AuditOutlined,
   BarcodeOutlined,
   DatabaseOutlined,
-  InboxOutlined,
   ShopOutlined,
   CarOutlined,
   ClockCircleOutlined,
@@ -44,8 +43,7 @@ type NavGroup = { label: string; items: NavItem[] }
 
 const warehouseLinks: NavItem[] = [
   { key: '/warehouses', icon: <ShopOutlined />, label: 'Kho & Bưu cục' },
-  { key: '/products', icon: <InboxOutlined />, label: 'Sản phẩm' },
-  { key: '/inventory', icon: <DatabaseOutlined />, label: 'Tồn kho & Giao dịch' },
+  { key: '/inventory', icon: <DatabaseOutlined />, label: 'Tồn kho tại kho' },
   { key: '/parcels', icon: <BarcodeOutlined />, label: 'Vận đơn & Quét hành trình' },
   { key: '/parcel-assignment', icon: <AuditOutlined />, label: 'Phân công kiện hàng' },
 ]

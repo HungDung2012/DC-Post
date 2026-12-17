@@ -11,17 +11,14 @@ import (
 )
 
 type WarehouseService interface {
+	ListWarehouseEvents(context.Context, usecase.Actor, int, dto.WarehouseEventQuery) ([]dto.WarehouseEvent, int, error)
 	ListDropOffWarehouses(context.Context) ([]dto.DropOffWarehouseResponse, error)
 	CreateWarehouse(context.Context, usecase.Actor, dto.WarehouseReq) (dto.WarehouseResponse, error)
 	ListWarehouses(context.Context, usecase.Actor, dto.WarehouseListQuery) ([]dto.WarehouseResponse, int, error)
 	UpdateWarehouse(context.Context, usecase.Actor, int, dto.WarehouseReq) (dto.WarehouseResponse, error)
 	AssignStaff(context.Context, usecase.Actor, int, dto.AssignStaffReq) error
 	RemoveStaff(context.Context, usecase.Actor, int, int) error
-	GetWarehouseInventory(context.Context, usecase.Actor, int, dto.InventoryListQuery) ([]dto.InventoryResponse, int, error)
-	ImportStock(context.Context, usecase.Actor, dto.ImportStockReq) (dto.StockChangeResponse, error)
-	ExportManualStock(context.Context, usecase.Actor, dto.ExportStockReq) (dto.StockChangeResponse, error)
-	AdjustStock(context.Context, usecase.Actor, dto.AdjustStockReq) (dto.StockChangeResponse, error)
-	ListInventoryTransactions(context.Context, usecase.Actor, dto.InventoryTxFilter) ([]dto.InventoryTransactionResponse, int, error)
+	GetWarehouseInventory(context.Context, usecase.Actor, int, dto.InventoryListQuery) ([]usecase.WarehouseInventoryParcel, int, error)
 }
 
 type WarehouseHandler struct {
@@ -107,38 +104,15 @@ func (h *WarehouseHandler) GetWarehouseInventory(c *gin.Context) {
 	respondPage(c, result, total, query.Page, query.Limit, err)
 }
 
-func (h *WarehouseHandler) ImportStock(c *gin.Context) {
-	var req dto.ImportStockReq
-	if !bindJSON(c, &req) {
+func (h *WarehouseHandler) ListWarehouseEvents(c *gin.Context) {
+	id, ok := pathID(c, "warehouse_id")
+	if !ok {
 		return
 	}
-	result, err := h.service.ImportStock(c.Request.Context(), middleware.ActorFromContext(c), req)
-	respond(c, result, err, http.StatusOK, "Nhập kho thành công")
-}
-
-func (h *WarehouseHandler) ExportManualStock(c *gin.Context) {
-	var req dto.ExportStockReq
-	if !bindJSON(c, &req) {
-		return
-	}
-	result, err := h.service.ExportManualStock(c.Request.Context(), middleware.ActorFromContext(c), req)
-	respond(c, result, err, http.StatusOK, "Xuất kho thành công")
-}
-
-func (h *WarehouseHandler) AdjustStock(c *gin.Context) {
-	var req dto.AdjustStockReq
-	if !bindJSON(c, &req) {
-		return
-	}
-	result, err := h.service.AdjustStock(c.Request.Context(), middleware.ActorFromContext(c), req)
-	respond(c, result, err, http.StatusOK, "Kiểm kê kho thành công")
-}
-
-func (h *WarehouseHandler) ListInventoryTransactions(c *gin.Context) {
-	var query dto.InventoryTxFilter
+	var query dto.WarehouseEventQuery
 	if !bindQuery(c, &query) {
 		return
 	}
-	result, total, err := h.service.ListInventoryTransactions(c.Request.Context(), middleware.ActorFromContext(c), query)
+	result, total, err := h.service.ListWarehouseEvents(c.Request.Context(), middleware.ActorFromContext(c), id, query)
 	respondPage(c, result, total, query.Page, query.Limit, err)
 }

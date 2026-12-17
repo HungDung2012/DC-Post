@@ -75,7 +75,7 @@ func (m shipmentMock) GetShipmentByTrackingCode(_ context.Context, actor usecase
 }
 
 func TestShipmentRoutes(t *testing.T) {
-	router := delivery.NewRouter(jwtSecret, "", handler.NewProductHandler(nil), handler.NewWarehouseHandler(nil), handler.NewShipmentHandler(shipmentMock{t: t}))
+	router := delivery.NewRouter(jwtSecret, "", handler.NewWarehouseHandler(nil), handler.NewShipmentHandler(shipmentMock{t: t}))
 	expectResponse(t, request(t, router, "POST", "/api/v1/shipments", "CUSTOMER", ""), 404, "ERR_RESOURCE_NOT_FOUND")
 	expectResponse(t, request(t, router, "POST", "/api/v1/shipments/701/tracking-events", "CUSTOMER", ""), 403, "ERR_FORBIDDEN")
 	expectResponse(t, request(t, router, "POST", "/api/v1/shipments/701/tracking-events", "STAFF", `{}`), 400, "ERR_INVALID_REQUEST")

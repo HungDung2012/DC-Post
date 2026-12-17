@@ -40,10 +40,28 @@ Full guide: `manager-product-and-warehouse/docs/10_Agent_Tooling_pstack_and_Chro
 - **DC-Post Verification (`verify-dc-post`)**: for repeatable end-to-end UI + API + PostgreSQL verification on an isolated Docker stack (`dcpost-verify`), follow `.agents/skills/verify-dc-post/SKILL.md` (and update feature maps with `maintain-verification-skill` when UI routes or flows change).
 - Use the **GitNexus Code Graph** through the `gitnexus` MCP server or the CLI commands `gitnexus context`, `gitnexus impact`, `gitnexus query`, and `gitnexus detect-changes`. Refresh the index with `gitnexus analyze` from the repo root after major changes.
 
+## Visual Paradigm 16.1.1 XML (`Xml_structure="simple"`) Rules (Verified)
+When generating Visual Paradigm XML files (`ExporterVersion="16.1.1"`, `UmlVersion="2.x"`, `Xml_structure="simple"`) for `Project > Import > XML...`:
+1. **Exact `AggregationKind` values on `<AssociationEnd>`:**
+   - Plain Association: `AggregationKind="None"`
+   - Aggregation (hollow diamond `◇`): `AggregationKind="Shared"`
+   - Composition (solid black diamond `◆`): **`AggregationKind="Composited"`** (with trailing `d` — `"Composite"` is silently ignored by VP 16.1.1!)
+2. **Required `<Models>` & `<Association>` structure for diamonds to import:**
+   - Place `<ModelRelationshipContainer Name="relationships">` **BEFORE `<Package>`** inside `<Models>`.
+   - On `<Association>`: include `OrderingInProfile="-1"`, omit empty `Name=""`, and use `<MasterView><Association Idref="..."/></MasterView>` (no `Name=""`).
+   - On `<AssociationEnd>`: include `Multiplicity="Unspecified"`, `DefaultValue_IsNull="true"`, `JavaCodeAttributeName=""`, `ProvidePropertyGetterMethod="false"`, `ProvidePropertySetterMethod="false"`, `Static="false"`, and a child `<Qualifier><Qualifier Id="..." Name="" PmAuthor="admin"/></Qualifier>`.
+   - On `<Connectors><Association>`: set `RequestRebuild="false"`, `RequestRebuildFromEnd="false"`, `RequestRebuildToEnd="false"`, `UseFromShapeCenter="true"`, `UseToShapeCenter="true"`, and `ShowNavigationArrows="0"`.
+3. **Attributes & Operations visible out-of-the-box on `<Class>` shapes:**
+   - Set `ShowAttributeType="1"` (1 = Show all attributes; `0` hides the entire attribute compartment!), `ShowAttributesType="0"` (hide `: type` if desired), `ShowOperationType="1"`, `MShDrAt="false"`, `KShDrOp="false"`, and `Visible="true"` on every `<Attribute>` and `<Operation>`.
+   - For `<<Interface>>` View classes: attach `<Stereotypes><Stereotype Idref="..." Name="Interface"/></Stereotypes>`, set `DisplayAsRobustnessAnalysisIcon="false"`, `OverrideAppearanceWithStereotypeIcon="false"`, `InterfaceBall="false"`, `ShowStereotypeIconName="1"`.
+4. **Clean Layout & No Collisions:**
+   - Do NOT use dashed `<Dependency>` arrows in Section 5 Analysis Class Diagrams; use orthogonal `Association` (`None` for View↔View/View↔Entity, `Shared`/`Composited` for Entity↔Entity).
+   - Align entities directly beneath the Views that call them, route connectors orthogonally with obstacle avoidance (`0` line-through-box crossings), and bump ID prefixes (`v2_`, `v3_`, ...) when re-exporting so VP doesn't reuse stale cached shapes.
+
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
 
-This project is indexed by GitNexus as **DC-Post** (7137 symbols, 18778 relationships, 300 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
+This project is indexed by GitNexus as **DC-Post** (7140 symbols, 18835 relationships, 300 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
 
 > Index stale? Run `node .gitnexus/run.cjs analyze` from the project root — it auto-selects an available runner. No `.gitnexus/run.cjs` yet? `npx gitnexus analyze` (npm 11 crash → `npm i -g gitnexus`; #1939).
 

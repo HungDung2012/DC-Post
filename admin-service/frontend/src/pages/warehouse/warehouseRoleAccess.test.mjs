@@ -40,8 +40,9 @@ test('route and action permissions check exact role membership', async () => {
 test('Admin warehouse bookmarks resolve to the same page in the Admin layout', async () => {
   const { warehouseAdminRedirect } = await roles()
   assert.equal(warehouseAdminRedirect(account('Admin'), '/warehouse'), '/')
-  assert.equal(warehouseAdminRedirect(account('Admin', 'WarehouseStaff'), '/warehouse/products'), '/products')
-  assert.equal(warehouseAdminRedirect(account('WarehouseStaff'), '/warehouse/products'), undefined)
+  assert.equal(warehouseAdminRedirect(account('Admin', 'WarehouseStaff'), '/warehouse/inventory'), '/inventory')
+  assert.equal(warehouseAdminRedirect(account('Admin'), '/warehouse/products'), '/')
+  assert.equal(warehouseAdminRedirect(account('WarehouseStaff'), '/warehouse/inventory'), undefined)
   assert.equal(warehouseAdminRedirect(account('Admin'), '/warehouse/parcel-assignment'), '/parcel-assignment')
   assert.equal(warehouseAdminRedirect(account('WarehouseStaff'), '/warehouse/parcel-assignment'), undefined)
 })

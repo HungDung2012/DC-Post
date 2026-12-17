@@ -109,7 +109,6 @@ async function allPages<T>(
 }
 
 export const loadAllWarehouses = (signal: AbortSignal) => allPages(warehouseApi.listWarehouses, signal)
-export const loadAllProducts = (signal: AbortSignal) => allPages(warehouseApi.listProducts, signal)
 export const warehouseOptions = (warehouses: Warehouse[] = []) => warehouses.map(warehouse => ({
   value: warehouse.warehouse_id, label: warehouse.warehouse_name + ' · #' + warehouse.warehouse_id,
 }))

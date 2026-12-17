@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, Button, Card, Col, Descriptions, Form, Input, List, Modal, Row, Select, Space, Statistic, Table, Tag, Typography, message } from 'antd'
+import { Alert, Button, Card, Col, Descriptions, Form, Input, List, Modal, Row, Select, Space, Statistic, Table, Tag, Tooltip, Typography, message } from 'antd'
 import { CheckCircleOutlined, ClockCircleOutlined, EnvironmentOutlined, ReloadOutlined, SearchOutlined, TruckOutlined, WarningOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import api from '../api/client'
@@ -279,9 +279,9 @@ export default function ShipperOrders() {
         return <Space direction="vertical" size={4}>
           <Tag color={statusColor[code] || 'default'}>{record.status?.status_name || statusLabel[code] || 'Chưa xác định'}</Tag>
           {record.pending_receive_warehouse_id != null
-            ? <Tag color="orange" style={{ whiteSpace: 'normal' }}>
-              Đã bàn giao đến {record.pending_receive_warehouse_name ?? ('kho #' + record.pending_receive_warehouse_id)} — chờ kho tiếp nhận
-            </Tag>
+            ? <Tooltip title={`Đã bàn giao đến ${record.pending_receive_warehouse_name ?? ('kho #' + record.pending_receive_warehouse_id)} — chờ kho tiếp nhận`}>
+              <Tag color="orange">Đã bàn giao đến kho</Tag>
+            </Tooltip>
             : record.next_warehouse_name && <Tag color="blue" style={{ whiteSpace: 'normal' }}>
               Kho tiếp theo · {record.next_warehouse_name}
             </Tag>}

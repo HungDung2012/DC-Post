@@ -114,3 +114,14 @@ Người dùng đã phê duyệt mở rộng phạm vi phối hợp cả 3 servi
    - **TK-3 (Bản đồ & địa chỉ):** Leaflet + OpenStreetMap + Nominatim có fallback offline, kèm ghi chú địa chỉ chi tiết.
    - **TK-4 (Cước & COD):** `shipping_payer` (`SENDER`/`RECIPIENT`) + `cod_amount` trên Customer; `recipientCollectAmount` dẫn xuất và truyền qua Canonical API.
 4. **Kế hoạch thực thi:** [2026-12-12-dc-post-16-issues-plan.md](./superpowers/plans/2026-12-12-dc-post-16-issues-plan.md).
+
+## Giai đoạn loại bỏ phân hệ Sản phẩm SKU — Tồn kho = Hàng hóa của khách tại kho (Chốt 16/12/2026)
+
+Người dùng đã xác nhận tinh gọn triệt để module `quanlykho` cho đúng nghiệp vụ giao nhận bưu chính DC-Post:
+
+1. **Loại bỏ hoàn toàn danh mục `products` (SKU) và tồn kho vật tư thủ công (`inventory`, `inventory_transactions`):**
+   - Migration tiến `000010` xóa 3 bảng `inventory_transactions`, `inventory`, `products` khỏi Warehouse DB (`dc_post`: từ 11 bảng còn **8 bảng**: `warehouses`, `warehouse_staff`, `shipment_operations`, `shipment_statuses`, `shipment_tracking_events`, `shipment_idempotency_records`, `shipment_assignment_offers`, `shipment_transfer_legs`; tổng toàn hệ thống còn **20 bảng**).
+   - Bỏ các API `/api/v1/products*`, `/api/v1/inventory/import`, `/api/v1/inventory/export`, `/api/v1/inventory/adjust` và bỏ hoàn toàn trang/menu **Sản phẩm** (`/products`, `/warehouse/products`) trên `admin-service/frontend`.
+2. **Định nghĩa mới của "Tồn kho" (`GET /api/v1/warehouses/:warehouse_id/inventory`):**
+   - Tồn kho tại một kho chính là **các vận đơn và danh sách hàng hóa của khách (`shipment_items` ghép từ Customer Canonical API) đang lưu tại kho đó** (`current_warehouse_id = warehouse_id`, trạng thái chưa kết thúc), kèm danh sách hàng đang chuyển đến chờ tiếp nhận (`pending_receive_warehouse_id = warehouse_id`) và lịch sử luân chuyển qua kho (`shipment_tracking_events` có `warehouse_id = warehouse_id`).
+   - Giữ nguyên nguyên tắc Single Source of Truth (không sao chép `shipment_items` hay tài chính khách hàng sang DB Warehouse) và không dùng FK/CHECK SQL trên DB Warehouse.

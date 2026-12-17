@@ -7,6 +7,34 @@ import (
 	"testing"
 )
 
+func TestSkuRetirementIsReversibleWithoutForeignKeysOrChecks(t *testing.T) {
+	const name = "000010_drop_sku_products_and_inventory"
+	up, err := os.ReadFile(name + ".up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	down, err := os.ReadFile(name + ".down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range retiredSKUTables {
+		if !strings.Contains(strings.ToLower(string(up)), "drop table if exists "+table+";") ||
+			!strings.Contains(strings.ToLower(string(down)), "create table "+table+" (") {
+			t.Errorf("missing retirement or rollback for %s", table)
+		}
+	}
+	for _, table := range warehouseOwnerTables {
+		if strings.Contains(strings.ToLower(string(up)), "drop table if exists "+table+";") {
+			t.Errorf("operational table %s must survive SKU retirement", table)
+		}
+	}
+	for _, forbidden := range []string{"references", "foreign key", "check"} {
+		if strings.Contains(strings.ToLower(string(down)), forbidden) {
+			t.Errorf("unexpected constraint %s", forbidden)
+		}
+	}
+}
+
 func TestWarehouseTransferMigration(t *testing.T) {
 	up, err := os.ReadFile("000009_warehouse_transfer_legs.up.sql")
 	if err != nil {

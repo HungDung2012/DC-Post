@@ -30,18 +30,18 @@ func TestListDropOffWarehousesWithoutJWT(t *testing.T) {
 		`"data":[{"warehouse_id":3,"warehouse_name":"Central Office","address":"10 Central Street"}]`)
 }
 
-func (m warehouseMock) AdjustStock(_ context.Context, actor usecase.Actor, req dto.AdjustStockReq) (dto.StockChangeResponse, error) {
-	if actor.UserID != 42 || req.WarehouseID != 3 || req.ProductID != 8 || req.ActualQuantity != 0 {
-		m.t.Fatalf("unexpected adjustment: %+v %+v", actor, req)
-	}
-	return dto.StockChangeResponse{WarehouseID: req.WarehouseID, Transactions: []dto.StockChange{{NewStockQuantity: 0}}}, nil
-}
-
-func (m warehouseMock) GetWarehouseInventory(_ context.Context, actor usecase.Actor, id int, query dto.InventoryListQuery) ([]dto.InventoryResponse, int, error) {
-	if actor.Role != "STAFF" || id != 3 || !query.LowStock {
+func (m warehouseMock) GetWarehouseInventory(_ context.Context, actor usecase.Actor, id int, query dto.InventoryListQuery) ([]usecase.WarehouseInventoryParcel, int, error) {
+	if actor.Role != "STAFF" || id != 3 || query.Mode != "pending_receive" || query.Search != "DC-7" {
 		m.t.Fatalf("unexpected inventory input: %+v %d %+v", actor, id, query)
 	}
 	return nil, 0, apperror.ErrWarehouseAccessDenied
+}
+
+func (m warehouseMock) ListWarehouseEvents(_ context.Context, actor usecase.Actor, id int, query dto.WarehouseEventQuery) ([]dto.WarehouseEvent, int, error) {
+	if actor.Role != usecase.RoleAdmin || id != 3 || query.TrackingCode != "DC-7" || query.FromDate != "2026-12-16" || query.ToDate != "2026-12-16" {
+		m.t.Fatalf("unexpected event query: actor=%+v warehouse=%d query=%+v", actor, id, query)
+	}
+	return []dto.WarehouseEvent{{EventID: 2, ShipmentID: 7, TrackingCode: "DC-7", WarehouseID: &id, WarehouseName: "Central Office"}}, 3, nil
 }
 
 func (m warehouseMock) RemoveStaff(_ context.Context, actor usecase.Actor, id, userID int) error {
@@ -52,19 +52,32 @@ func (m warehouseMock) RemoveStaff(_ context.Context, actor usecase.Actor, id, u
 }
 
 func TestWarehouseRoutes(t *testing.T) {
-	router := delivery.NewRouter(jwtSecret, "", handler.NewProductHandler(nil), handler.NewWarehouseHandler(warehouseMock{t: t}), handler.NewShipmentHandler(nil))
+	router := delivery.NewRouter(jwtSecret, "", handler.NewWarehouseHandler(warehouseMock{t: t}), handler.NewShipmentHandler(nil))
 	for _, route := range []struct{ method, path string }{
 		{"POST", "/warehouses"}, {"PUT", "/warehouses/3"}, {"POST", "/warehouses/3/staff"}, {"DELETE", "/warehouses/3/staff/19"},
 	} {
 		expectResponse(t, request(t, router, route.method, "/api/v1"+route.path, "STAFF", ""), 403, "ERR_FORBIDDEN")
 	}
 	for _, route := range []struct{ method, path string }{
-		{"GET", "/warehouses"}, {"GET", "/warehouses/3/inventory"}, {"POST", "/inventory/import"}, {"POST", "/inventory/export"}, {"POST", "/inventory/adjust"}, {"GET", "/inventory/transactions"},
+		{"GET", "/warehouses"}, {"GET", "/warehouses/3/inventory"}, {"GET", "/warehouses/3/events"},
 	} {
 		expectResponse(t, request(t, router, route.method, "/api/v1"+route.path, "CUSTOMER", ""), 403, "ERR_FORBIDDEN")
 	}
-	expectResponse(t, request(t, router, "POST", "/api/v1/inventory/adjust", "STAFF", `{"warehouse_id":3,"product_id":8}`), 400, "ERR_INVALID_REQUEST")
-	expectResponse(t, request(t, router, "POST", "/api/v1/inventory/adjust", "STAFF", `{"warehouse_id":3,"product_id":8,"actual_quantity":0}`), 200, `"new_stock_quantity":0`)
-	expectResponse(t, request(t, router, "GET", "/api/v1/warehouses/3/inventory?low_stock=true", "STAFF", ""), 403, "ERR_WAREHOUSE_ACCESS_DENIED")
+	expectResponse(t, request(t, router, "GET", "/api/v1/warehouses/3/inventory?mode=pending_receive&search=DC-7", "STAFF", ""), 403, "ERR_WAREHOUSE_ACCESS_DENIED")
 	expectResponse(t, request(t, router, "DELETE", "/api/v1/warehouses/3/staff/19", "ADMIN", ""), 200, `"success":true`)
+}
+
+func TestWarehouseEventsRequiresWarehouseRole(t *testing.T) {
+	router := delivery.NewRouter(jwtSecret, "", handler.NewWarehouseHandler(nil), handler.NewShipmentHandler(nil))
+	path := "/api/v1/warehouses/3/events"
+	expectResponse(t, request(t, router, "GET", path, "", ""), 401, "ERR_UNAUTHORIZED")
+	expectResponse(t, request(t, router, "GET", path, "CUSTOMER", ""), 403, "ERR_FORBIDDEN")
+}
+
+func TestWarehouseEventsReturnsPaginatedHistory(t *testing.T) {
+	router := delivery.NewRouter(jwtSecret, "", handler.NewWarehouseHandler(warehouseMock{t: t}), handler.NewShipmentHandler(nil))
+	path := "/api/v1/warehouses/3/events?tracking_code=DC-7&from_date=2026-12-16&to_date=2026-12-16&page=2&limit=2"
+	expectResponse(t, request(t, router, "GET", path, "ADMIN", ""), 200,
+		`"success":true`, `"event_id":2`, `"warehouse_id":3`, `"warehouse_name":"Central Office"`,
+		`"page":2`, `"limit":2`, `"total_items":3`, `"total_pages":2`)
 }

@@ -7,7 +7,7 @@ import api from '../api/client'
 
 const roleInfo: Record<string, { label: string; description: string; color: string; icon: ReactNode }> = {
   Admin: { label: 'Quản trị viên', description: 'Quản lý tài khoản, hồ sơ nhân viên vận chuyển và quyền truy cập trong phạm vi hệ thống.', color: 'purple', icon: <UserOutlined /> },
-  WarehouseStaff: { label: 'Nhân viên kho', description: 'Quản lý sản phẩm, tồn kho và cập nhật hành trình vận đơn trong phạm vi được cấp quyền.', color: 'cyan', icon: <ShopOutlined /> },
+  WarehouseStaff: { label: 'Nhân viên kho', description: 'Theo dõi hàng tại kho, tiếp nhận vận đơn và cập nhật hành trình trong phạm vi được cấp quyền.', color: 'cyan', icon: <ShopOutlined /> },
   Shipper: { label: 'Nhân viên vận chuyển', description: 'Xem hồ sơ cá nhân, xem các đơn được phân công và cập nhật kết quả lấy/giao hàng theo quy trình.', color: 'blue', icon: <TruckOutlined /> },
 }
 

@@ -41,7 +41,10 @@ test('Warehouse client sends the Warehouse URLs, bearer token and Go DTOs', asyn
   await api.removeStaff(7, 9)
   await api.listCustomerParcels({ q: 'CP-42', page: 1, limit: 10 })
   await api.getCustomerParcel('CP #2')
-  await api.listWarehouseInventory(7, { low_stock: true, search: 'SKU' })
+  await api.listWarehouseInventory(7, { mode: 'pending_receive', search: 'CP-42' })
+  assert.equal(api.importStock, undefined)
+  assert.equal(api.listProducts, undefined)
+  await api.listWarehouseEvents(7, { tracking_code: 'CP-42', from_date: '2026-12-01', to_date: '2026-12-16', page: 2 })
   await api.scanTrackingEvent(17, { status_code: 'IN_TRANSIT', request_key: 'scan-1' })
   assert.deepEqual(calls, [
     ['get', '/warehouses', { page: 2, limit: 10 }, undefined, 'Bearer staff-token'],
@@ -49,7 +52,8 @@ test('Warehouse client sends the Warehouse URLs, bearer token and Go DTOs', asyn
     ['delete', '/warehouses/7/staff/9', undefined, undefined, 'Bearer staff-token'],
     ['get', '/customer-parcels', { q: 'CP-42', page: 1, limit: 10 }, undefined, 'Bearer staff-token'],
     ['get', '/customer-parcels/CP%20%232', undefined, undefined, 'Bearer staff-token'],
-    ['get', '/warehouses/7/inventory', { low_stock: true, search: 'SKU' }, undefined, 'Bearer staff-token'],
+    ['get', '/warehouses/7/inventory', { mode: 'pending_receive', search: 'CP-42' }, undefined, 'Bearer staff-token'],
+    ['get', '/warehouses/7/events', { tracking_code: 'CP-42', from_date: '2026-12-01', to_date: '2026-12-16', page: 2 }, undefined, 'Bearer staff-token'],
     ['post', '/shipments/17/tracking-events', undefined, { status_code: 'IN_TRANSIT', request_key: 'scan-1' }, 'Bearer staff-token'],
   ])
 })
@@ -62,7 +66,7 @@ test('a Warehouse 401 expires the shared session and propagates the Go error', a
   }, async () => {
     throw { response: { status: 401, data: { success: false, error: { code: 'ERR_UNAUTHORIZED', message: 'Expired' } } } }
   })
-  await assert.rejects(api.listProducts(), { status: 401, code: 'ERR_UNAUTHORIZED', message: 'Expired' })
+  await assert.rejects(api.listWarehouses(), { status: 401, code: 'ERR_UNAUTHORIZED', message: 'Expired' })
   assert.equal(expired, 1)
 })
 

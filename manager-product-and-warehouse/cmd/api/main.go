@@ -48,7 +48,6 @@ func run(ctx context.Context) error {
 	cancel()
 
 	tx := postgres.NewTxManager(pool)
-	products := postgres.NewProductRepository(pool)
 	warehouses := postgres.NewWarehouseRepository(pool)
 	shipments := postgres.NewShipmentRepository(pool)
 	customerOwner := owner.NewCustomer(cfg.CustomerBaseURL, cfg.CustomerReadAPIKey, nil)
@@ -58,8 +57,7 @@ func run(ctx context.Context) error {
 	shipmentService.SetOwners(customerOwner, staffOwner)
 
 	router := delivery.NewRouter(cfg.JWTSecret, cfg.InternalAPIKey,
-		handler.NewProductHandler(usecase.NewProductUsecase(products)),
-		handler.NewWarehouseHandler(usecase.NewWarehouseUsecase(warehouses, products, tx)),
+		handler.NewWarehouseHandler(usecase.NewWarehouseUsecase(warehouses, customerOwner, tx)),
 		handler.NewShipmentHandler(shipmentService),
 	)
 	server := &http.Server{

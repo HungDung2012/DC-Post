@@ -280,7 +280,7 @@ func TestScanCustomerParcelWithoutOrderRepositories(t *testing.T) {
 			}
 			stock.assigned = true
 			got, err := uc.ScanTrackingEvent(t.Context(), uc01Staff, 70, req)
-			if err != nil || got.StatusCode != test.to || len(store.events) != 1 || len(stock.transactions) != 0 || (test.to == "DELIVERED") != (store.shipment.DeliveredAt != nil) {
+			if err != nil || got.StatusCode != test.to || len(store.events) != 1 || (test.to == "DELIVERED") != (store.shipment.DeliveredAt != nil) {
 				t.Fatalf("scan=%+v %v", got, err)
 			}
 			if _, err = uc.ScanTrackingEvent(t.Context(), uc01Staff, 70, req); err != nil || len(store.events) != 1 {

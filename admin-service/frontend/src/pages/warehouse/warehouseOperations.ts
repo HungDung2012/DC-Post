@@ -1,5 +1,5 @@
 import type {
-  AdjustStockReq, CustomerParcel, CustomerParcelPage, CustomerShipment, ImportStockReq, ScanTrackingEventReq, StockItem,
+  CustomerParcel, CustomerParcelPage, CustomerShipment, ScanTrackingEventReq,
 } from '../../types/warehouse'
 
 export function parcelStatus(parcel: Pick<CustomerParcel, 'operation'>) {
@@ -52,16 +52,6 @@ const scanTransitions: Record<string, string[]> = {
 }
 
 export const nextScanStatuses = (status: string) => scanTransitions[status] ?? []
-
-export type StockMode = 'import' | 'export' | 'adjust'
-type Count = Omit<AdjustStockReq, 'warehouse_id'>
-type StockItems = { items: StockItem[] }
-
-export function stockRequest(mode: 'adjust', warehouse_id: number, values: Count): AdjustStockReq
-export function stockRequest(mode: 'import' | 'export', warehouse_id: number, values: StockItems): ImportStockReq
-export function stockRequest(mode: StockMode, warehouse_id: number, values: Count | StockItems) {
-  return mode === 'adjust' ? { warehouse_id, ...(values as Count) } : { warehouse_id, items: (values as StockItems).items }
-}
 
 export function scanRequest(
   values: Omit<ScanTrackingEventReq, 'request_key'>,
