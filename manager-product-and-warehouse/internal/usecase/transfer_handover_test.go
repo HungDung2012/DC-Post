@@ -152,6 +152,11 @@ func TestTransferHandoverAndReceiveAdvancesRouteAndReleasesShipper(t *testing.T)
 		t.Fatalf("changed replay: %v", err)
 	}
 	warehouses.allowed = 3
+	handoverShipper := 45
+	store.shipment.ShipperID = &handoverShipper
+	if _, err := uc.HandoverAssignmentToWarehouse(t.Context(), 45, 70, dto.WarehouseTransferRequest{RequestKey: "handover-2"}); err != nil {
+		t.Fatal(err)
+	}
 	result, err = uc.ReceiveShipmentAtWarehouse(t.Context(), uc01Staff, 70, dto.WarehouseTransferRequest{WarehouseID: 3, RequestKey: "receive-2"})
 	if err != nil || result.NextWarehouseID != nil || len(result.TransferLegs) != 2 || store.legs[1].Status != "COMPLETED" {
 		t.Fatalf("destination receipt=%+v err=%v", result, err)
@@ -175,6 +180,7 @@ func TestTransferReceiveAutomaticallyPlansHomePickupAndLocalDelivery(t *testing.
 	}{{"Hải Phòng", 2, 2}, {"Hà Nội", 0, 0}} {
 		t.Run(tc.recipient, func(t *testing.T) {
 			uc, store, warehouses := transferFixture(t, `"pickupMethod":"HOME_PICKUP"`, tc.recipient)
+			store.shipment.PendingReceiveWarehouseID = &warehouses.locations[0].ID
 			request := dto.WarehouseTransferRequest{WarehouseID: 1, RequestKey: "home-receive"}
 			if _, err := uc.ReceiveShipmentAtWarehouse(t.Context(), uc01Staff, 70, request); !errors.Is(err, apperror.ErrWarehouseAccessDenied) {
 				t.Fatalf("non-member was allowed to receive: %v", err)
@@ -198,22 +204,99 @@ func TestPlanShipmentRouteUsesOriginAsFirstHomePickupHandover(t *testing.T) {
 	}
 }
 
-func TestReceiveAtAlternateWarehouseReplansFromActualLocation(t *testing.T) {
-	uc, store, warehouses := transferFixture(t, `"pickupMethod":"DROP_OFF","dropOffWarehouseId":1`, "Hải Phòng")
-	store.shipment.CurrentWarehouseID = &warehouses.locations[0].ID
-	if _, err := uc.PlanShipmentRoute(t.Context(), uc01Admin, 70); err != nil {
-		t.Fatal(err)
+func TestTransferGuards(t *testing.T) {
+	origin, dest := 1, 3
+	drop := `"pickupMethod":"DROP_OFF","dropOffWarehouseId":1`
+	for _, tc := range []struct {
+		name, action  string
+		status        int
+		next, pending *int
+		target        int
+	}{
+		{"wrong drop-off", "receive", 1, nil, nil, 3},
+		{"skip handover", "receive", 2, &dest, nil, 3},
+		{"failed without handover", "receive", 6, nil, nil, 3},
+		{"pending receipt", "plan", 2, &dest, &dest, 0},
+		{"delivery failed", "plan", 6, nil, nil, 0},
+		{"off route", "handover", 2, &dest, nil, 2},
+		{"same warehouse", "handover", 2, nil, nil, 1},
+		{"pending handover", "handover", 2, &dest, &dest, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			uc, store, _ := transferFixture(t, drop, "Hải Phòng")
+			s := &store.shipment
+			s.StatusID, s.CurrentWarehouseID, s.DestinationWarehouseID = tc.status, &origin, &dest
+			s.NextWarehouseID, s.PendingReceiveWarehouseID = tc.next, tc.pending
+			req := dto.WarehouseTransferRequest{WarehouseID: tc.target, RequestKey: "guard"}
+			var err error
+			switch tc.action {
+			case "plan":
+				_, err = uc.PlanShipmentRoute(t.Context(), uc01Admin, 70)
+			case "receive":
+				_, err = uc.ReceiveShipmentAtWarehouse(t.Context(), uc01Admin, 70, req)
+			case "handover":
+				_, err = uc.HandoverAssignmentToWarehouse(t.Context(), 45, 70, req)
+			}
+			if !errors.Is(err, apperror.ErrInvalidStatusTransition) || len(store.events) != 0 || len(store.legs) != 0 {
+				t.Fatalf("err=%v events=%v legs=%v", err, store.events, store.legs)
+			}
+		})
 	}
-	req := dto.WarehouseTransferRequest{WarehouseID: 4, RequestKey: "alternate"}
-	if _, err := uc.HandoverAssignmentToWarehouse(t.Context(), 45, 70, req); err != nil {
-		t.Fatal(err)
+}
+
+func TestTransferBlockedDuringDeliveryAndAfterClosure(t *testing.T) {
+	for _, id := range []int{3, 4, 5, 7} {
+		t.Run(uc01ShipmentCodes[id], func(t *testing.T) {
+			uc, store, wh := transferFixture(t, `"pickupMethod":"HOME_PICKUP"`, "Hải Phòng")
+			store.shipment.StatusID = id
+			req := dto.WarehouseTransferRequest{WarehouseID: 1, RequestKey: "closed"}
+			if _, err := uc.PlanShipmentRoute(t.Context(), uc01Admin, 70); !errors.Is(err, apperror.ErrInvalidStatusTransition) {
+				t.Errorf("plan: %v", err)
+			}
+			if _, err := uc.HandoverAssignmentToWarehouse(t.Context(), 45, 70, req); !errors.Is(err, apperror.ErrInvalidStatusTransition) {
+				t.Errorf("handover: %v", err)
+			}
+			store.shipment.PendingReceiveWarehouseID = &wh.locations[0].ID
+			if _, err := uc.ReceiveShipmentAtWarehouse(t.Context(), uc01Admin, 70, req); !errors.Is(err, apperror.ErrInvalidStatusTransition) {
+				t.Errorf("receive: %v", err)
+			}
+		})
 	}
-	warehouses.allowed = 4
-	op, err := uc.ReceiveShipmentAtWarehouse(t.Context(), uc01Staff, 70, req)
-	if err != nil || op.NextWarehouseID == nil || *op.NextWarehouseID != 3 || len(store.legs) != 2 ||
-		*store.legs[0].FromWarehouseID != 1 || *store.legs[0].ToWarehouseID != 4 || store.legs[0].Status != "COMPLETED" ||
-		*store.legs[1].FromWarehouseID != 4 || *store.legs[1].ToWarehouseID != 3 || store.legs[1].Status != "PLANNED" {
-		t.Fatalf("alternate receipt=%+v err=%v legs=%+v", op, err, store.legs)
+}
+
+func TestInitialReceiptRequiresKnownDropOff(t *testing.T) {
+	for _, fields := range []string{`"pickupMethod":"HOME_PICKUP"`, `"pickupMethod":"DROP_OFF"`} {
+		uc, store, wh := transferFixture(t, fields, "Hải Phòng")
+		req := dto.WarehouseTransferRequest{WarehouseID: 1, RequestKey: "initial"}
+		if _, err := uc.ReceiveShipmentAtWarehouse(t.Context(), uc01Admin, 70, req); !errors.Is(err, apperror.ErrInvalidStatusTransition) {
+			t.Errorf("%s: %v", fields, err)
+		}
+		store.shipment.CurrentWarehouseID = &wh.locations[0].ID
+		if strings.Contains(fields, "DROP_OFF") {
+			if _, err := uc.ReceiveShipmentAtWarehouse(t.Context(), uc01Admin, 70, req); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func TestDestinationOnlyAllowsReturnHandoverAfterFailure(t *testing.T) {
+	uc, store, wh := transferFixture(t, `"pickupMethod":"HOME_PICKUP"`, "Hà Nội")
+	store.shipment.StatusID = 2
+	store.shipment.CurrentWarehouseID = &wh.locations[0].ID
+	store.shipment.DestinationWarehouseID = &wh.locations[0].ID
+	if _, err := uc.PlanShipmentRoute(t.Context(), uc01Admin, 70); !errors.Is(err, apperror.ErrInvalidStatusTransition) {
+		t.Errorf("plan: %v", err)
+	}
+	req := dto.WarehouseTransferRequest{WarehouseID: 2, RequestKey: "destination"}
+	if _, err := uc.HandoverAssignmentToWarehouse(t.Context(), 45, 70, req); !errors.Is(err, apperror.ErrInvalidStatusTransition) {
+		t.Errorf("handover: %v", err)
+	}
+	store.shipment.StatusID = 6
+	req.WarehouseID = 1
+	op, err := uc.HandoverAssignmentToWarehouse(t.Context(), 45, 70, req)
+	if err != nil || op.PendingReceiveWarehouseID == nil || *op.PendingReceiveWarehouseID != 1 {
+		t.Fatalf("return: %+v %v", op, err)
 	}
 }
 
@@ -262,7 +345,7 @@ func (w transactionalReceiptWarehouses) HasStaff(ctx context.Context, warehouseI
 }
 
 func TestReceiveChecksTargetMembershipInsideTransactionIncludingReplay(t *testing.T) {
-	uc, _, warehouses := transferFixture(t, `"pickupMethod":"HOME_PICKUP"`, "Hải Phòng")
+	uc, _, warehouses := transferFixture(t, `"pickupMethod":"DROP_OFF","dropOffWarehouseId":1`, "Hải Phòng")
 	uc.warehouses = transactionalReceiptWarehouses{warehouses}
 	warehouses.allowed = 1
 	req := dto.WarehouseTransferRequest{WarehouseID: 1, RequestKey: "in-transaction"}

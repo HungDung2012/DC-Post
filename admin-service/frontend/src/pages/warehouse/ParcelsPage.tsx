@@ -12,7 +12,7 @@ import { LocationOverviewMap } from '../../components/LocationPickerMap'
 import type { CustomerContact, ScanTrackingEventReq, ShipmentOperation, ShipmentTrackingResponse, TransferLeg, WarehouseTransferRequest } from '../../types/warehouse'
 import { findParcelsByStatus, nextScanStatuses, parcelListRow, parcelStatus, scanRequest, shipmentCharges } from './warehouseOperations'
 import type { ParcelListRow } from './warehouseOperations'
-import { shipmentScanStatuses, warehouseTransferRequest } from './transferRouting'
+import { shipmentScanStatuses, warehouseRouteActions, warehouseTransferRequest } from './transferRouting'
 import type { WarehouseTransferValues } from './transferRouting'
 import { money } from '../orderShared'
 import {
@@ -91,14 +91,11 @@ function ContactDetails({ title, contact }: { title: string; contact: CustomerCo
   ]} />
 }
 
-function ReceiveWarehouseDialog({ operation, onClose, onSaved }: {
-  operation: ShipmentOperation; onClose: () => void; onSaved: () => void
+function ReceiveWarehouseDialog({ operation, lockedReceiveWarehouseId, onClose, onSaved }: {
+  operation: ShipmentOperation; lockedReceiveWarehouseId: number | null; onClose: () => void; onSaved: () => void
 }) {
   const warehouses = useWarehouseQuery(loadAllWarehouses)
   const previous = useRef<WarehouseTransferRequest>()
-  const pendingID = operation.pending_receive_warehouse_id
-  const defaultWarehouse = pendingID ?? (operation.current_status === 'CREATED' ? operation.current_warehouse_id : null)
-    ?? operation.next_warehouse_id ?? operation.current_warehouse_id ?? undefined
   const options = warehouseOptions(warehouses.data)
   const pending = operation.pending_receive_warehouse
   if (pending && !options.some(option => option.value === pending.warehouse_id)) {
@@ -106,17 +103,17 @@ function ReceiveWarehouseDialog({ operation, onClose, onSaved }: {
   }
 
   return <MutationModal<WarehouseTransferValues> title="Tiếp nhận vào kho"
-    initialValues={{ warehouse_id: defaultWarehouse }} onClose={onClose}
+    initialValues={{ warehouse_id: lockedReceiveWarehouseId ?? undefined }} onClose={onClose}
     okText="Tiếp nhận" success="Đã tiếp nhận vận đơn vào kho"
     onSave={async values => {
-      const body = warehouseTransferRequest({ ...values, warehouse_id: pendingID ?? values.warehouse_id }, previous.current)
+      const body = warehouseTransferRequest({ ...values, warehouse_id: lockedReceiveWarehouseId ?? values.warehouse_id }, previous.current)
       previous.current = body
       await warehouseApi.receiveShipmentAtWarehouse(operation.shipment_id, body)
       onSaved()
     }}>
     <QueryError error={warehouses.error} retry={warehouses.reload} />
     <Form.Item name="warehouse_id" label="Kho tiếp nhận" rules={[{ required: true, message: 'Chọn kho tiếp nhận' }]}>
-      <Select showSearch optionFilterProp="label" options={options} loading={warehouses.loading} disabled={pendingID != null} />
+      <Select showSearch optionFilterProp="label" options={options} loading={warehouses.loading} disabled={lockedReceiveWarehouseId != null} />
     </Form.Item>
     <Form.Item name="note" label="Ghi chú" rules={[{ max: 500 }]}>
       <Input.TextArea rows={3} maxLength={500} />
@@ -161,7 +158,7 @@ function ParcelDrawer({ code, onClose, onChanged }: { code: string; onClose: () 
   const tracking = timeline.data
   const currentWarehouse = tracking?.current_warehouse
   const pendingWarehouse = operation?.pending_receive_warehouse
-  const canTransfer = operation && !['DELIVERED', 'RETURNED', 'CANCELLED'].includes(operation.current_status)
+  const actions = operation && warehouseRouteActions(operation, shipment?.pickupMethod, shipment?.dropOffWarehouseId)
   const legs = operation?.transfer_legs ?? []
 
   function refreshParcel() {
@@ -171,7 +168,7 @@ function ParcelDrawer({ code, onClose, onChanged }: { code: string; onClose: () 
   }
 
   async function planRoute() {
-    if (!operation || planning) return
+    if (!operation || !actions?.canPlanRoute || planning) return
     setPlanning(true)
     try {
       await warehouseApi.planShipmentRoute(operation.shipment_id)
@@ -197,18 +194,20 @@ function ParcelDrawer({ code, onClose, onChanged }: { code: string; onClose: () 
           pathname: assignmentPath, search: createSearchParams({ code }).toString(),
         }}><Button>Phân công Shipper</Button></Link>}
       </Space>
-      {operation && <section className="page-stack">
+      {operation && actions && <section className="page-stack">
         <Typography.Title level={5}>Tuyến trung chuyển kho</Typography.Title>
-        {pendingWarehouse && <Alert type="warning" showIcon message={'Chờ tiếp nhận tại ' + pendingWarehouse.warehouse_name} />}
+        {pendingWarehouse && actions.canReceive
+          ? <Alert type="warning" showIcon message={'Chờ tiếp nhận tại ' + pendingWarehouse.warehouse_name} />
+          : <Typography.Text type="secondary">{actions.statusNote}</Typography.Text>}
         {legs.length > 0 ? <TransferRouteSteps legs={legs} hasCurrentWarehouse={operation.current_warehouse_id != null} />
           : operation.destination_warehouse_id != null &&
             <Typography.Text>Giao nội vùng{(currentWarehouse ?? operation.next_warehouse)
               ? ' · ' + (currentWarehouse ?? operation.next_warehouse)?.warehouse_name : ''}</Typography.Text>}
-        {canTransfer && <Space wrap>
-          <Button loading={planning} disabled={operation.pending_receive_warehouse_id != null}
+        <Space wrap>
+          <Button loading={planning} disabled={!actions.canPlanRoute}
             onClick={() => void planRoute()}>Tính tuyến trung chuyển</Button>
-          <Button type="primary" disabled={planning} onClick={() => setReceiveOpen(true)}>Tiếp nhận vào kho</Button>
-        </Space>}
+          <Button type="primary" disabled={planning || !actions.canReceive} onClick={() => setReceiveOpen(true)}>Tiếp nhận vào kho</Button>
+        </Space>
       </section>}
       <ContactDetails title="Người gửi" contact={shipment.sender} />
       <ContactDetails title="Người nhận" contact={shipment.recipient} />
@@ -265,7 +264,8 @@ function ParcelDrawer({ code, onClose, onChanged }: { code: string; onClose: () 
       setScanOpen(false)
       refreshParcel()
     }} />}
-    {receiveOpen && operation && <ReceiveWarehouseDialog operation={operation}
+    {receiveOpen && operation && actions?.canReceive && <ReceiveWarehouseDialog operation={operation}
+      lockedReceiveWarehouseId={actions.lockedReceiveWarehouseId}
       onClose={() => setReceiveOpen(false)} onSaved={() => {
         setReceiveOpen(false)
         refreshParcel()

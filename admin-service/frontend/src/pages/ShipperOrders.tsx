@@ -39,6 +39,7 @@ type OrderRow = {
   cod_amount?: number
   recipient_collect_amount?: number
   current_warehouse_id?: number | null
+  destination_warehouse_id?: number | null
   next_warehouse_id?: number | null
   next_warehouse_name?: string | null
   next_warehouse_address?: string | null
@@ -95,7 +96,7 @@ function WarehouseHandoverDialog({ order, onClose, onSaved }: {
     initialValues={{ warehouse_id: order.next_warehouse_id ?? undefined }} onClose={onClose}
     okText="Xác nhận bàn giao" success="Đã bàn giao vận đơn đến kho"
     onSave={async values => {
-      const body = warehouseTransferRequest(values, previous.current)
+      const body = warehouseTransferRequest({ ...values, warehouse_id: order.next_warehouse_id ?? values.warehouse_id }, previous.current)
       previous.current = body
       try {
         await shipperWarehouseClient.handoverToWarehouse(order.shipment_id, body)
@@ -106,7 +107,7 @@ function WarehouseHandoverDialog({ order, onClose, onSaved }: {
     }}>
     <QueryError error={warehouses.error} retry={warehouses.reload} />
     <Form.Item name="warehouse_id" label="Kho bàn giao" rules={[{ required: true, message: 'Chọn kho bàn giao' }]}>
-      <Select showSearch optionFilterProp="label" options={options} loading={warehouses.loading} />
+      <Select disabled={order.next_warehouse_id != null} showSearch optionFilterProp="label" options={options} loading={warehouses.loading} />
     </Form.Item>
     <Form.Item name="note" label="Ghi chú" rules={[{ max: 500 }]}>
       <Input.TextArea rows={3} maxLength={500} />
@@ -222,13 +223,14 @@ export default function ShipperOrders() {
     if (code === 'PENDING_PICKUP') {
       return <Button type="primary" size="small" onClick={() => openAction(record, 'PICKED_UP')}>Xác nhận lấy hàng</Button>
     }
-    const warehouseActions = shipperWarehouseActions(code, record.next_warehouse_id, record.pending_receive_warehouse_id)
-    if (warehouseActions.handover) {
+    const warehouseActions = shipperWarehouseActions(code, record.next_warehouse_id, record.pending_receive_warehouse_id,
+      record.current_warehouse_id, record.destination_warehouse_id)
+    if (warehouseActions.handover || warehouseActions.lastMile) {
       return <Space direction="vertical">
-        <Button type={record.next_warehouse_id != null ? 'primary' : 'default'} size="small"
+        {warehouseActions.handover && <Button type={record.next_warehouse_id != null ? 'primary' : 'default'} size="small"
           onClick={() => setHandoverOrder(record)}>
           {record.next_warehouse_name ? 'Giao đến kho ' + record.next_warehouse_name : 'Giao đến kho'}
-        </Button>
+        </Button>}
         {warehouseActions.lastMile && <Button type="primary" size="small" icon={<TruckOutlined />}
           onClick={() => openAction(record, 'DELIVERING')}>Bắt đầu giao người nhận</Button>}
       </Space>

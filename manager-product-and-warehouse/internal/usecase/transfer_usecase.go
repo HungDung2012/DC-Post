@@ -63,10 +63,11 @@ func (uc *ShipmentUsecase) PlanShipmentRoute(ctx context.Context, actor Actor, s
 		if err != nil {
 			return err
 		}
-		if terminal(status.Code) || s.PendingReceiveWarehouseID != nil {
+		if (status.Code != domain.ShipmentStatusCreated && status.Code != domain.ShipmentStatusInTransit) ||
+			s.PendingReceiveWarehouseID != nil || atDestinationWarehouse(s) {
 			return apperror.ErrInvalidStatusTransition
 		}
-		if err := uc.planShipmentRoute(ctx, store, s); err != nil {
+		if err := uc.planShipmentRoute(ctx, store, s, nil); err != nil {
 			return err
 		}
 		if err := uc.shipments.Update(ctx, s); err != nil {
@@ -78,19 +79,26 @@ func (uc *ShipmentUsecase) PlanShipmentRoute(ctx context.Context, actor Actor, s
 	return result, err
 }
 
-func (uc *ShipmentUsecase) planShipmentRoute(ctx context.Context, store domain.ShipmentTransferRepository, s *domain.Shipment) error {
-	if uc.customer == nil {
-		return owner.ErrUnavailable
-	}
-	parcel, err := uc.customer.Get(ctx, s.TrackingCode)
-	if err != nil {
-		return err
+func atDestinationWarehouse(s *domain.Shipment) bool {
+	return s.NextWarehouseID == nil && s.CurrentWarehouseID != nil && s.DestinationWarehouseID != nil &&
+		*s.CurrentWarehouseID == *s.DestinationWarehouseID
+}
+
+func (uc *ShipmentUsecase) planShipmentRoute(ctx context.Context, store domain.ShipmentTransferRepository, s *domain.Shipment, customer *owner.Snapshot) error {
+	if customer == nil {
+		if uc.customer == nil {
+			return owner.ErrUnavailable
+		}
+		parcel, err := uc.customer.Get(ctx, s.TrackingCode)
+		if err != nil {
+			return err
+		}
+		customer = &parcel.Shipment
 	}
 	warehouses, err := uc.transferWarehouses(ctx)
 	if err != nil {
 		return err
 	}
-	customer := parcel.Shipment
 	origin := s.CurrentWarehouseID
 	if origin == nil && customer.PickupMethod == domain.PickupMethodDropOff {
 		origin = customer.DropOffWarehouseID
@@ -151,13 +159,23 @@ func (uc *ShipmentUsecase) HandoverAssignmentToWarehouse(ctx context.Context, st
 		return nil, err
 	}
 	return uc.applyWarehouseMovement(ctx, domain.OperationHandover, Actor{UserID: staffID}, shipmentID, req,
-		func(ctx context.Context, store domain.ShipmentTransferRepository, s *domain.Shipment, event *domain.ShipmentTrackingEvent) error {
+		func(ctx context.Context, store domain.ShipmentTransferRepository, s *domain.Shipment, status string, event *domain.ShipmentTrackingEvent) error {
 			if s.PendingReceiveWarehouseID != nil {
 				return apperror.ErrInvalidStatusTransition
 			}
 			target := req.WarehouseID
-			if target == 0 && s.NextWarehouseID != nil {
-				target = *s.NextWarehouseID
+			if s.NextWarehouseID != nil {
+				if target == 0 {
+					target = *s.NextWarehouseID
+				}
+				if target != *s.NextWarehouseID {
+					return apperror.ErrInvalidStatusTransition
+				}
+			} else if atDestinationWarehouse(s) && status != domain.ShipmentStatusDeliveryFailed {
+				return apperror.ErrInvalidStatusTransition
+			}
+			if status == domain.ShipmentStatusInTransit && s.CurrentWarehouseID != nil && target == *s.CurrentWarehouseID {
+				return apperror.ErrInvalidStatusTransition
 			}
 			if !validID(target) {
 				return apperror.ErrInvalidRequest
@@ -193,9 +211,29 @@ func (uc *ShipmentUsecase) ReceiveShipmentAtWarehouse(ctx context.Context, actor
 		return nil, apperror.ErrInvalidRequest
 	}
 	return uc.applyWarehouseMovement(ctx, domain.OperationReceive, actor, shipmentID, req,
-		func(ctx context.Context, store domain.ShipmentTransferRepository, s *domain.Shipment, event *domain.ShipmentTrackingEvent) error {
+		func(ctx context.Context, store domain.ShipmentTransferRepository, s *domain.Shipment, status string, event *domain.ShipmentTrackingEvent) error {
 			target := req.WarehouseID
-			if s.PendingReceiveWarehouseID != nil && *s.PendingReceiveWarehouseID != target {
+			var customer *owner.Snapshot
+			if s.PendingReceiveWarehouseID == nil {
+				if status != domain.ShipmentStatusCreated {
+					return apperror.ErrInvalidStatusTransition
+				}
+				if uc.customer == nil {
+					return owner.ErrUnavailable
+				}
+				parcel, err := uc.customer.Get(ctx, s.TrackingCode)
+				if err != nil {
+					return err
+				}
+				customer = &parcel.Shipment
+				expected := customer.DropOffWarehouseID
+				if expected == nil {
+					expected = s.CurrentWarehouseID
+				}
+				if customer.PickupMethod != domain.PickupMethodDropOff || expected == nil || target != *expected {
+					return apperror.ErrInvalidStatusTransition
+				}
+			} else if *s.PendingReceiveWarehouseID != target {
 				return apperror.ErrInvalidStatusTransition
 			}
 			wh, err := uc.warehouses.GetWarehouseByID(ctx, target)
@@ -203,7 +241,7 @@ func (uc *ShipmentUsecase) ReceiveShipmentAtWarehouse(ctx context.Context, actor
 				return err
 			}
 			if s.DestinationWarehouseID == nil {
-				if err := uc.planShipmentRoute(ctx, store, s); err != nil {
+				if err := uc.planShipmentRoute(ctx, store, s, customer); err != nil {
 					return err
 				}
 			}
@@ -213,7 +251,7 @@ func (uc *ShipmentUsecase) ReceiveShipmentAtWarehouse(ctx context.Context, actor
 		})
 }
 
-type warehouseMovement func(context.Context, domain.ShipmentTransferRepository, *domain.Shipment, *domain.ShipmentTrackingEvent) error
+type warehouseMovement func(context.Context, domain.ShipmentTransferRepository, *domain.Shipment, string, *domain.ShipmentTrackingEvent) error
 
 func routeBlocksStatus(s *domain.Shipment, status string) bool {
 	if s.PendingReceiveWarehouseID != nil {
@@ -265,13 +303,7 @@ func (uc *ShipmentUsecase) applyWarehouseMovement(ctx context.Context, operation
 		if err != nil {
 			return err
 		}
-		if terminal(current.Code) {
-			return apperror.ErrInvalidStatusTransition
-		}
-		// A drop-off submission can start with a current warehouse before its first receipt.
-		if operation == domain.OperationReceive && current.Code != domain.ShipmentStatusCreated &&
-			s.DestinationWarehouseID != nil && s.PendingReceiveWarehouseID == nil &&
-			s.CurrentWarehouseID != nil && *s.CurrentWarehouseID == req.WarehouseID {
+		if terminal(current.Code) || current.Code == domain.ShipmentStatusOutForDelivery {
 			return apperror.ErrInvalidStatusTransition
 		}
 		transit, err := uc.shipments.GetStatusByCode(ctx, domain.ShipmentStatusInTransit)
@@ -282,7 +314,7 @@ func (uc *ShipmentUsecase) applyWarehouseMovement(ctx context.Context, operation
 			ShipmentID: s.ID, StatusID: transit.ID, ScannedBy: actor.UserID,
 			FromWarehouseID: s.CurrentWarehouseID, AssignedShipperID: s.ShipperID,
 		}
-		if err := move(ctx, store, s, &event); err != nil {
+		if err := move(ctx, store, s, current.Code, &event); err != nil {
 			return err
 		}
 		if note := strings.TrimSpace(req.Note); note != "" {

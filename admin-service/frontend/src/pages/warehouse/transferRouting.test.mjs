@@ -83,3 +83,40 @@ test('Unified portal exposes warehouse topology, the receipt dialog and handover
   }
   for (const label of ['Giao đến kho', 'chờ kho tiếp nhận', 'Bắt đầu giao người nhận']) assert.ok(shipper.includes(label), label)
 })
+
+test('Warehouse route and receipt depend on intake, handover and final destination', async () => {
+  const { warehouseRouteActions } = await import('./transferRouting.ts')
+  assert.equal(typeof warehouseRouteActions, 'function')
+  const created = { current_status: 'CREATED', current_warehouse_id: 1 }
+  const transit = { ...created, current_status: 'IN_TRANSIT', destination_warehouse_id: 3 }
+  const pending = { ...transit, pending_receive_warehouse_id: 2 }
+  const destination = { ...transit, current_warehouse_id: 3 }
+  for (const [op, method, dropOff, plan, receive, target] of [
+    [created, 'HOME_PICKUP', null, true, false, null],
+    [created, 'DROP_OFF', 2, true, true, 2],
+    [created, 'DROP_OFF', null, true, true, 1],
+    [{ current_status: 'CREATED' }, 'DROP_OFF', null, true, true, null],
+    [transit, 'DROP_OFF', 1, true, false, null],
+    [pending, 'DROP_OFF', 1, false, true, 2],
+    [{ ...pending, current_status: 'DELIVERY_FAILED' }, 'HOME_PICKUP', null, false, true, 2],
+    [{ ...transit, current_status: 'DELIVERY_FAILED' }, 'HOME_PICKUP', null, false, false, null],
+    [destination, 'HOME_PICKUP', null, false, false, null],
+    [{ ...destination, next_warehouse_id: 4 }, 'HOME_PICKUP', null, true, false, null],
+    ...['DELIVERED', 'RETURNED', 'CANCELLED', 'OUT_FOR_DELIVERY'].flatMap(current_status =>
+      [pending, transit].map(op => [{ ...op, current_status }, 'DROP_OFF', 1, false, false, null])),
+  ]) {
+    const { statusNote, ...actions } = warehouseRouteActions(op, method, dropOff)
+    assert.deepEqual(actions, { canPlanRoute: plan, canReceive: receive, lockedReceiveWarehouseId: target }, JSON.stringify(op))
+    assert.ok(statusNote.trim())
+  }
+})
+
+test('Shippers start last mile at destination and can hand back failed deliveries', async () => {
+  const { shipperWarehouseActions } = await import('./transferRouting.ts')
+  assert.deepEqual(shipperWarehouseActions('PICKED_UP', null, null, 3, 3), { handover: false, lastMile: true })
+  assert.deepEqual(shipperWarehouseActions('PICKED_UP', 2, null, 3, 3), { handover: true, lastMile: false })
+  for (const code of ['DELIVERY_FAILED', 'FAILED']) {
+    assert.deepEqual(shipperWarehouseActions(code, null, null, 3, 3), { handover: true, lastMile: false })
+    assert.deepEqual(shipperWarehouseActions(code, null, 3, 3, 3), { handover: false, lastMile: false })
+  }
+})
