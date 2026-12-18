@@ -1,0 +1,13 @@
+# Thiết kế sửa các vấn đề tích hợp và vận hành sau audit
+
+Người dùng đã chấp thuận sửa theo thứ tự trong audit 06/12/2026 và yêu cầu ưu tiên cách đơn giản để hệ thống chạy được. Đây là bản ghi cụ thể hóa quyết định đã được chấp thuận, không mở rộng nghiệp vụ mới.
+
+- Dùng tám API public/internal của warehouse làm contract chuẩn. Customer mapping snake_case/envelope/header, chuyển external_customer_id từ chủ vận đơn đã xác thực, giữ Idempotency-Key và recovery. COUNTER dùng creation_channel và có thể không có customer_id, không gán khách giả.
+- Theo xác nhận mới của người dùng: Customer tính cước nội bộ mặc định `20000 + ceil(max(weightKg - 1, 0)) * 5000` VND, dùng BigDecimal và có thể cấu hình mức phí. Server tính lại khi tạo và giữ kiểm tra confirmedFee. Dùng `shipments.shipping_fee` có sẵn; không tạo thêm bảng, không cần Pricing service để chạy mặc định. Không đổi nghiệp vụ thanh toán VNPay.
+- Customer cung cấp facade danh sách bưu cục, public tracking đã lọc và dashboard metrics; frontend dùng chúng để chọn DROP_OFF, tra cứu và tự làm mới trạng thái mỗi 15 giây. Không công khai GPS/PII shipper hoặc recipient. Đơn chưa đồng bộ phải hiển thị tình trạng phù hợp, không coi NOT_FOUND upstream là vận đơn khách không tồn tại.
+- Sửa scan ORDER để giữ kho hiện tại khi request không chuyển kho; giới hạn phân trang. Thêm migration tiến tới để tạo index lookup và bỏ index trùng, không sửa lịch sử migration đã áp dụng, không thêm FK/CHECK.
+- Admin giữ DB riêng mặc định. Tách migration identity/GPS khỏi warehouse domain khi dùng chế độ shared, fail closed nếu phát hiện schema không tương thích; không tự sửa DB người dùng. Bảo toàn role Admin khi xóa Shipper và chống tự vô hiệu hóa.
+- GPS gửi tối thiểu 15 giây/lần; thời điểm/sequence tại server vẫn là cơ chế bảo vệ dữ liệu. Không dựa riêng vào giảm tần suất để sửa ordering.
+- Kafka persist DB trước commit, query DB có timeout/context; retry transient có backoff giới hạn khoảng chờ, poison event có xử lý rõ ràng và không âm thầm bỏ event hợp lệ khi DB outage. Volume bền cho log. Shutdown hủy consumer và đóng writer/socket.
+- WebSocket queue riêng có giới hạn, writer riêng, client chậm bị ngắt mà không chặn consume; reconnect tải snapshot và chỉ chấp nhận GPS mới hơn. Kiểm tra lại quyền socket. Với nhiều instance cần fan-out có chủ đích; cấu hình mặc định rõ ràng cho chạy một instance, không tuyên bố scale ngang nếu chưa hỗ trợ.
+- Test hành vi và lỗi theo RED→GREEN trước implementation; xác nhận lại cả hai Go modules, Maven unit tests và ba frontend builds. Không dùng unit tests để khẳng định capacity hoặc các hệ thống ngoài chưa chạy.

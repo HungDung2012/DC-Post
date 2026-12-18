@@ -1,0 +1,106 @@
+name: dcpost-all
+
+services:
+  admin-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: shipment_admin
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: dcpost_admin_dev
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - dcpost_all_admin_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "shipment_admin"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  warehouse-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: dc_post
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: dcpost_wh_dev
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - dcpost_all_wh_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "dc_post"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  warehouse-migrate:
+    image: migrate/migrate:v4.18.3
+    depends_on:
+      warehouse-postgres:
+        condition: service_healthy
+    volumes:
+      - ./manager-product-and-warehouse/migrations:/migrations:ro
+    command: ["-path", "/migrations", "-database", "postgres://postgres:dcpost_wh_dev@warehouse-postgres:5432/dc_post?sslmode=disable&x-migrations-table=manager_product_warehouse_schema_migrations", "up"]
+
+  customer-mysql:
+    image: mysql:8.4@sha256:da906917ca4ace3ba55538b7c2ee97a9bc865ef14a4b6920b021f0249d603f3d
+    environment:
+      MYSQL_DATABASE: customer_dev
+      MYSQL_USER: customer
+      MYSQL_PASSWORD: dcpost_cust_dev
+      MYSQL_ROOT_PASSWORD: dcpost_cust_root
+      TZ: UTC
+    ports:
+      - "127.0.0.1:3307:3306"
+    volumes:
+      - dcpost_all_cust_mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=dcpost_cust_dev mysql -h 127.0.0.1 -u customer -D customer_dev -e 'SELECT 1'"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  kafka:
+    image: apache/kafka:3.9.1
+    hostname: kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://127.0.0.1:19092
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      CLUSTER_ID: 4L6g3nShT-eMCtK--X86sw
+    ports:
+      - "127.0.0.1:19092:9092"
+    volumes:
+      - dcpost_all_kafka:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 20s
+      retries: 12
+
+networks:
+  default:
+    name: dcpost-all-net
+    driver: bridge
+
+volumes:
+  dcpost_all_admin_pg:
+    name: dcpost_all_admin_pg
+  dcpost_all_wh_pg:
+    name: dcpost_all_wh_pg
+  dcpost_all_cust_mysql:
+    name: dcpost_all_cust_mysql
+  dcpost_all_kafka:
+    name: dcpost_all_kafka

@@ -1,0 +1,11 @@
+{
+  "name": "dc-post",
+  "private": true,
+  "scripts": {
+    "admin:install": "npm --prefix admin-service/frontend install",
+    "admin:frontend": "npm --prefix admin-service/frontend run dev",
+    "admin:backend": "go -C admin-service/backend run ./cmd/server",
+    "admin:build": "npm --prefix admin-service/frontend run build",
+    "admin:test": "go -C admin-service/backend test ./..."
+  }
+}
