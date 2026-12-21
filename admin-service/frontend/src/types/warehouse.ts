@@ -74,7 +74,11 @@ export interface WarehouseInventoryParcel {
   customer: CustomerParcel['customer']
   operation: Pick<ShipmentOperation, 'shipment_id' | 'tracking_code' | 'current_status' | 'current_warehouse_id'
     | 'next_warehouse_id' | 'pending_receive_warehouse_id' | 'shipper_id' | 'assignment_status' | 'updated_at'>
-    & { next_warehouse_name: string }
+    & {
+      current_warehouse_name?: string
+      pending_receive_warehouse_name?: string
+      next_warehouse_name: string
+    }
 }
 
 export interface WarehouseEventQuery extends PageQuery, DateRangeQuery {

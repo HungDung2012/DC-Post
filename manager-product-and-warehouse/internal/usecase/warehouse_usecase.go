@@ -19,7 +19,9 @@ type WarehouseStore interface {
 	StaffUserExists(ctx context.Context, userID int) (bool, error)
 	ListWarehouseStaff(ctx context.Context, warehouseID int) ([]int, error)
 	ListWarehouseParcels(ctx context.Context, warehouseID int, pending bool, page *domain.Page) ([]domain.WarehouseParcel, int, error)
+	ListAccessibleWarehouseParcels(ctx context.Context, staffUserID *int, pending bool, page *domain.Page) ([]domain.WarehouseParcel, int, error)
 	ListWarehouseEvents(ctx context.Context, warehouseID int, filter domain.WarehouseEventFilter) ([]domain.WarehouseEvent, int, error)
+	ListAccessibleWarehouseEvents(ctx context.Context, staffUserID *int, filter domain.WarehouseEventFilter) ([]domain.WarehouseEvent, int, error)
 }
 
 type WarehouseUsecase struct {

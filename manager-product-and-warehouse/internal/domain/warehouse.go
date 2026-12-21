@@ -28,8 +28,10 @@ type WarehouseStaff struct {
 
 type WarehouseParcel struct {
 	Shipment
-	StatusCode        string
-	NextWarehouseName string
+	StatusCode                  string
+	CurrentWarehouseName        string
+	PendingReceiveWarehouseName string
+	NextWarehouseName           string
 }
 
 type WarehouseEvent struct {

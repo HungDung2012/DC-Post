@@ -2,12 +2,14 @@ package handler_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 
 	delivery "dc-post/manager-product-and-warehouse/internal/delivery/http"
 	"dc-post/manager-product-and-warehouse/internal/delivery/http/handler"
 	"dc-post/manager-product-and-warehouse/internal/dto"
+	"dc-post/manager-product-and-warehouse/internal/owner"
 	"dc-post/manager-product-and-warehouse/internal/usecase"
 	"dc-post/manager-product-and-warehouse/pkg/apperror"
 	"github.com/gin-gonic/gin"
@@ -80,6 +82,33 @@ func TestWarehouseEventsRequiresWarehouseRole(t *testing.T) {
 	path := "/api/v1/warehouses/3/events"
 	expectResponse(t, request(t, router, "GET", path, "", ""), 401, "ERR_UNAUTHORIZED")
 	expectResponse(t, request(t, router, "GET", path, "CUSTOMER", ""), 403, "ERR_FORBIDDEN")
+}
+
+func (m warehouseMock) GetAllWarehousesInventory(_ context.Context, actor usecase.Actor, query dto.InventoryListQuery) ([]usecase.WarehouseInventoryParcel, int, error) {
+	if actor.Role != usecase.RoleAdmin || query.Mode != "stored" || query.Limit != 10 {
+		m.t.Fatalf("unexpected all inventory query: %+v %+v", actor, query)
+	}
+	return []usecase.WarehouseInventoryParcel{{
+		Customer:  owner.Parcel{Raw: json.RawMessage(`{"shipment":{}}`)},
+		Operation: dto.WarehouseParcelOperation{ShipmentID: 5, TrackingCode: "DC-5", CurrentWarehouseName: "Kho Hà Nội"},
+	}}, 1, nil
+}
+
+func (m warehouseMock) ListAllWarehouseEvents(_ context.Context, actor usecase.Actor, query dto.WarehouseEventQuery) ([]dto.WarehouseEvent, int, error) {
+	if actor.Role != usecase.RoleStaff || query.Limit != 10 {
+		m.t.Fatalf("unexpected all events query: %+v %+v", actor, query)
+	}
+	return []dto.WarehouseEvent{{EventID: 9, TrackingCode: "DC-5", WarehouseName: "Kho Hà Nội"}}, 1, nil
+}
+
+func TestAllWarehousesInventoryAndEventsRoutes(t *testing.T) {
+	router := delivery.NewRouter(jwtSecret, "", handler.NewWarehouseHandler(warehouseMock{t: t}), handler.NewShipmentHandler(nil))
+	expectResponse(t, request(t, router, "GET", "/api/v1/inventory?mode=stored&page=1&limit=10", "CUSTOMER", ""), 403, "ERR_FORBIDDEN")
+	expectResponse(t, request(t, router, "GET", "/api/v1/warehouse-events?page=1&limit=10", "CUSTOMER", ""), 403, "ERR_FORBIDDEN")
+	expectResponse(t, request(t, router, "GET", "/api/v1/inventory?mode=stored&page=1&limit=10", "ADMIN", ""), 200,
+		`"success":true`, `"current_warehouse_name":"Kho Hà Nội"`)
+	expectResponse(t, request(t, router, "GET", "/api/v1/warehouse-events?page=1&limit=10", "STAFF", ""), 200,
+		`"success":true`, `"warehouse_name":"Kho Hà Nội"`)
 }
 
 func TestWarehouseEventsReturnsPaginatedHistory(t *testing.T) {

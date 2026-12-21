@@ -13,10 +13,12 @@ type WarehouseParcelOperation struct {
 	ShipmentID                int       `json:"shipment_id"`
 	TrackingCode              string    `json:"tracking_code"`
 	CurrentStatus             string    `json:"current_status"`
-	CurrentWarehouseID        *int      `json:"current_warehouse_id"`
-	NextWarehouseID           *int      `json:"next_warehouse_id"`
-	NextWarehouseName         string    `json:"next_warehouse_name"`
-	PendingReceiveWarehouseID *int      `json:"pending_receive_warehouse_id"`
+	CurrentWarehouseID          *int      `json:"current_warehouse_id"`
+	CurrentWarehouseName        string    `json:"current_warehouse_name"`
+	NextWarehouseID             *int      `json:"next_warehouse_id"`
+	NextWarehouseName           string    `json:"next_warehouse_name"`
+	PendingReceiveWarehouseID   *int      `json:"pending_receive_warehouse_id"`
+	PendingReceiveWarehouseName string    `json:"pending_receive_warehouse_name"`
 	ShipperID                 *int      `json:"shipper_id"`
 	AssignmentStatus          string    `json:"assignment_status"`
 	UpdatedAt                 time.Time `json:"updated_at"`

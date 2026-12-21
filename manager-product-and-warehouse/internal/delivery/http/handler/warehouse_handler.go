@@ -12,6 +12,7 @@ import (
 
 type WarehouseService interface {
 	ListWarehouseEvents(context.Context, usecase.Actor, int, dto.WarehouseEventQuery) ([]dto.WarehouseEvent, int, error)
+	ListAllWarehouseEvents(context.Context, usecase.Actor, dto.WarehouseEventQuery) ([]dto.WarehouseEvent, int, error)
 	ListDropOffWarehouses(context.Context) ([]dto.DropOffWarehouseResponse, error)
 	CreateWarehouse(context.Context, usecase.Actor, dto.WarehouseReq) (dto.WarehouseResponse, error)
 	ListWarehouses(context.Context, usecase.Actor, dto.WarehouseListQuery) ([]dto.WarehouseResponse, int, error)
@@ -20,6 +21,7 @@ type WarehouseService interface {
 	AssignStaff(context.Context, usecase.Actor, int, dto.AssignStaffReq) error
 	RemoveStaff(context.Context, usecase.Actor, int, int) error
 	GetWarehouseInventory(context.Context, usecase.Actor, int, dto.InventoryListQuery) ([]usecase.WarehouseInventoryParcel, int, error)
+	GetAllWarehousesInventory(context.Context, usecase.Actor, dto.InventoryListQuery) ([]usecase.WarehouseInventoryParcel, int, error)
 }
 
 type WarehouseHandler struct {
@@ -114,6 +116,15 @@ func (h *WarehouseHandler) GetWarehouseInventory(c *gin.Context) {
 	respondPage(c, result, total, query.Page, query.Limit, err)
 }
 
+func (h *WarehouseHandler) GetAllWarehousesInventory(c *gin.Context) {
+	var query dto.InventoryListQuery
+	if !bindQuery(c, &query) {
+		return
+	}
+	result, total, err := h.service.GetAllWarehousesInventory(c.Request.Context(), middleware.ActorFromContext(c), query)
+	respondPage(c, result, total, query.Page, query.Limit, err)
+}
+
 func (h *WarehouseHandler) ListWarehouseEvents(c *gin.Context) {
 	id, ok := pathID(c, "warehouse_id")
 	if !ok {
@@ -124,5 +135,14 @@ func (h *WarehouseHandler) ListWarehouseEvents(c *gin.Context) {
 		return
 	}
 	result, total, err := h.service.ListWarehouseEvents(c.Request.Context(), middleware.ActorFromContext(c), id, query)
+	respondPage(c, result, total, query.Page, query.Limit, err)
+}
+
+func (h *WarehouseHandler) ListAllWarehouseEvents(c *gin.Context) {
+	var query dto.WarehouseEventQuery
+	if !bindQuery(c, &query) {
+		return
+	}
+	result, total, err := h.service.ListAllWarehouseEvents(c.Request.Context(), middleware.ActorFromContext(c), query)
 	respondPage(c, result, total, query.Page, query.Limit, err)
 }

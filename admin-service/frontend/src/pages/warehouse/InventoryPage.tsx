@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { App, Button, Card, DatePicker, Empty, Form, Input, Select, Space, Table, Tabs, Typography } from 'antd'
+import { App, Button, Card, DatePicker, Form, Input, Select, Space, Table, Tabs, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import type { Dayjs } from 'dayjs'
 import { createSearchParams, Link } from 'react-router-dom'
@@ -13,7 +13,7 @@ const kilos = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 3 })
 const eventTime = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'medium', timeZone: 'Asia/Ho_Chi_Minh' })
 
 function ParcelInventory({ warehouseId, mode, parcelPath }: {
-  warehouseId: number
+  warehouseId?: number
   mode: InventoryMode
   parcelPath: string
 }) {
@@ -23,13 +23,17 @@ function ParcelInventory({ warehouseId, mode, parcelPath }: {
   const requests = useRef(new Map<number, WarehouseTransferRequest>())
   const { query, pagination, reset } = useWarehousePagination()
   const load = useCallback((signal: AbortSignal) =>
-    warehouseApi.listWarehouseInventory(warehouseId, { ...query, mode, search }, signal), [warehouseId, query, mode, search])
+    warehouseId != null
+      ? warehouseApi.listWarehouseInventory(warehouseId, { ...query, mode, search }, signal)
+      : warehouseApi.listAllWarehouseInventory({ ...query, mode, search }, signal),
+  [warehouseId, query, mode, search])
   const parcels = useWarehouseQuery(load)
 
   async function receive(row: WarehouseInventoryParcel) {
     const { shipment_id: id, pending_receive_warehouse_id: target } = row.operation
-    if (receiving !== undefined || target !== warehouseId) return
-    const request = warehouseTransferRequest({ warehouse_id: warehouseId }, requests.current.get(id))
+    const targetWarehouseId = warehouseId ?? target
+    if (receiving !== undefined || targetWarehouseId == null || target !== targetWarehouseId) return
+    const request = warehouseTransferRequest({ warehouse_id: targetWarehouseId }, requests.current.get(id))
     requests.current.set(id, request)
     setReceiving(id)
     try {
@@ -50,6 +54,13 @@ function ParcelInventory({ warehouseId, mode, parcelPath }: {
       <Link to={{ pathname: parcelPath, search: createSearchParams({ code: operation.tracking_code }).toString() }}>
         {operation.tracking_code}
       </Link> },
+    {
+      title: mode === 'stored' ? 'Đang ở kho' : 'Kho chờ nhận',
+      width: 185,
+      render: (_, { operation }) => mode === 'stored'
+        ? (operation.current_warehouse_name || (operation.current_warehouse_id ? '#' + operation.current_warehouse_id : '—'))
+        : (operation.pending_receive_warehouse_name || (operation.pending_receive_warehouse_id ? '#' + operation.pending_receive_warehouse_id : '—')),
+    },
     { title: 'Hàng hóa của khách', render: (_, { customer }) =>
       customer.shipment.items?.length
         ? <Space direction="vertical" size={2}>{customer.shipment.items.map(item =>
@@ -78,25 +89,28 @@ function ParcelInventory({ warehouseId, mode, parcelPath }: {
     <QueryError error={parcels.error} retry={parcels.reload} />
     {!parcels.error && <Table rowKey={row => row.operation.shipment_id} columns={columns} dataSource={parcels.data?.items}
       loading={parcels.loading} pagination={pagination(parcels.data?.meta.total_items)}
-      scroll={{ x: mode === 'pending_receive' ? 1040 : 865 }}
+      scroll={{ x: mode === 'pending_receive' ? 1225 : 1050 }}
       locale={{ emptyText: mode === 'stored' ? 'Không có hàng đang lưu tại kho' : 'Không có hàng chờ tiếp nhận' }} />}
   </>
 }
 
 const eventColumns: TableColumnsType<WarehouseEvent> = [
   { title: 'Thời gian', dataIndex: 'scanned_at', width: 170, render: value => eventTime.format(new Date(value)) },
-  { title: 'Kho', dataIndex: 'warehouse_name' },
+  { title: 'Đang ở kho', dataIndex: 'warehouse_name', width: 185 },
   { title: 'Mã vận đơn', dataIndex: 'tracking_code', width: 170 },
   { title: 'Trạng thái', width: 155, render: (_, event) => <StatusTag status={event.status_code} /> },
   { title: 'Ghi chú', dataIndex: 'note', render: value => value || '—' },
   { title: 'Người quét', dataIndex: 'scanned_by', width: 120, render: value => value > 0 ? '#' + value : '—' },
 ]
 
-function WarehouseHistory({ warehouseId }: { warehouseId: number }) {
+function WarehouseHistory({ warehouseId }: { warehouseId?: number }) {
   const [filters, setFilters] = useState<WarehouseEventQuery>({})
   const { query, pagination, reset } = useWarehousePagination()
   const load = useCallback((signal: AbortSignal) =>
-    warehouseApi.listWarehouseEvents(warehouseId, { ...query, ...filters }, signal), [warehouseId, query, filters])
+    warehouseId != null
+      ? warehouseApi.listWarehouseEvents(warehouseId, { ...query, ...filters }, signal)
+      : warehouseApi.listAllWarehouseEvents({ ...query, ...filters }, signal),
+  [warehouseId, query, filters])
   const events = useWarehouseQuery(load)
 
   return <>
@@ -119,7 +133,7 @@ function WarehouseHistory({ warehouseId }: { warehouseId: number }) {
     </Form>
     <QueryError error={events.error} retry={events.reload} />
     {!events.error && <Table rowKey="event_id" columns={eventColumns} dataSource={events.data?.items} loading={events.loading}
-      pagination={pagination(events.data?.meta.total_items)} scroll={{ x: 900 }}
+      pagination={pagination(events.data?.meta.total_items)} scroll={{ x: 960 }}
       locale={{ emptyText: 'Không có lịch sử qua kho phù hợp' }} />}
   </>
 }
@@ -128,14 +142,14 @@ export default function InventoryPage({ parcelPath = '/parcels' }: { parcelPath?
   const warehouses = useWarehouseQuery(loadAllWarehouses)
   const [selectedId, setSelectedId] = useState<number>()
   const [tab, setTab] = useState<InventoryMode | 'history'>('stored')
-  const warehouseId = selectedId ?? (warehouses.data?.length === 1 ? warehouses.data[0].warehouse_id : undefined)
+  const warehouseId = selectedId
 
   return <section className="page-stack">
-    <WarehouseHeading title="Tồn kho tại kho" />
+    <WarehouseHeading title="Tồn kho" />
     <Card className="table-card" bordered={false}>
       <Form layout="vertical">
         <Form.Item label="Kho / Bưu cục" htmlFor="inventory-warehouse">
-          <Select id="inventory-warehouse" placeholder="Chọn kho hoặc bưu cục" loading={warehouses.loading}
+          <Select id="inventory-warehouse" allowClear placeholder="Tất cả kho / bưu cục (mặc định)" loading={warehouses.loading}
             showSearch optionFilterProp="label" value={warehouseId} onChange={setSelectedId}
             style={{ width: '100%', maxWidth: 360 }}
             options={warehouses.data?.map(warehouse => ({ value: warehouse.warehouse_id, label: warehouse.warehouse_name }))} />
@@ -148,11 +162,9 @@ export default function InventoryPage({ parcelPath = '/parcels' }: { parcelPath?
         { key: 'history', label: 'Lịch sử qua kho' },
       ].map(item => ({
         ...item,
-        children: item.key !== tab ? undefined : !warehouseId
-          ? <Empty description="Chọn kho hoặc bưu cục để xem hàng và lịch sử qua kho" />
-          : tab === 'history'
-            ? <WarehouseHistory key={warehouseId} warehouseId={warehouseId} />
-            : <ParcelInventory key={warehouseId + ':' + tab} warehouseId={warehouseId} mode={tab} parcelPath={parcelPath} />,
+        children: item.key !== tab ? undefined : tab === 'history'
+          ? <WarehouseHistory key={warehouseId ?? 'all'} warehouseId={warehouseId} />
+          : <ParcelInventory key={(warehouseId ?? 'all') + ':' + tab} warehouseId={warehouseId} mode={tab} parcelPath={parcelPath} />,
       }))} />
     </Card>
   </section>

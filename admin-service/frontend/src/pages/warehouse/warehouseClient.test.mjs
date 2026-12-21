@@ -43,9 +43,11 @@ test('Warehouse client sends the Warehouse URLs, bearer token and Go DTOs', asyn
   await api.listCustomerParcels({ q: 'CP-42', page: 1, limit: 10 })
   await api.getCustomerParcel('CP #2')
   await api.listWarehouseInventory(7, { mode: 'pending_receive', search: 'CP-42' })
+  await api.listAllWarehouseInventory({ mode: 'stored', page: 1, limit: 10 })
   assert.equal(api.importStock, undefined)
   assert.equal(api.listProducts, undefined)
   await api.listWarehouseEvents(7, { tracking_code: 'CP-42', from_date: '2026-12-01', to_date: '2026-12-16', page: 2 })
+  await api.listAllWarehouseEvents({ page: 1, limit: 10 })
   await api.scanTrackingEvent(17, { status_code: 'IN_TRANSIT', request_key: 'scan-1' })
   assert.deepEqual(calls, [
     ['get', '/warehouses', { page: 2, limit: 10 }, undefined, 'Bearer staff-token'],
@@ -55,7 +57,9 @@ test('Warehouse client sends the Warehouse URLs, bearer token and Go DTOs', asyn
     ['get', '/customer-parcels', { q: 'CP-42', page: 1, limit: 10 }, undefined, 'Bearer staff-token'],
     ['get', '/customer-parcels/CP%20%232', undefined, undefined, 'Bearer staff-token'],
     ['get', '/warehouses/7/inventory', { mode: 'pending_receive', search: 'CP-42' }, undefined, 'Bearer staff-token'],
+    ['get', '/inventory', { mode: 'stored', page: 1, limit: 10 }, undefined, 'Bearer staff-token'],
     ['get', '/warehouses/7/events', { tracking_code: 'CP-42', from_date: '2026-12-01', to_date: '2026-12-16', page: 2 }, undefined, 'Bearer staff-token'],
+    ['get', '/warehouse-events', { page: 1, limit: 10 }, undefined, 'Bearer staff-token'],
     ['post', '/shipments/17/tracking-events', undefined, { status_code: 'IN_TRANSIT', request_key: 'scan-1' }, 'Bearer staff-token'],
   ])
 })

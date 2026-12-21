@@ -19,16 +19,26 @@ import (
 
 type inventoryReader struct {
 	*warehouseMemory
-	parcels func(context.Context, int, bool, *domain.Page) ([]domain.WarehouseParcel, int, error)
-	events  func(context.Context, int, domain.WarehouseEventFilter) ([]domain.WarehouseEvent, int, error)
+	parcels    func(context.Context, int, bool, *domain.Page) ([]domain.WarehouseParcel, int, error)
+	allParcels func(context.Context, *int, bool, *domain.Page) ([]domain.WarehouseParcel, int, error)
+	events     func(context.Context, int, domain.WarehouseEventFilter) ([]domain.WarehouseEvent, int, error)
+	allEvents  func(context.Context, *int, domain.WarehouseEventFilter) ([]domain.WarehouseEvent, int, error)
 }
 
 func (m inventoryReader) ListWarehouseParcels(ctx context.Context, id int, pending bool, page *domain.Page) ([]domain.WarehouseParcel, int, error) {
 	return m.parcels(ctx, id, pending, page)
 }
 
+func (m inventoryReader) ListAccessibleWarehouseParcels(ctx context.Context, staffUserID *int, pending bool, page *domain.Page) ([]domain.WarehouseParcel, int, error) {
+	return m.allParcels(ctx, staffUserID, pending, page)
+}
+
 func (m inventoryReader) ListWarehouseEvents(ctx context.Context, id int, filter domain.WarehouseEventFilter) ([]domain.WarehouseEvent, int, error) {
 	return m.events(ctx, id, filter)
+}
+
+func (m inventoryReader) ListAccessibleWarehouseEvents(ctx context.Context, staffUserID *int, filter domain.WarehouseEventFilter) ([]domain.WarehouseEvent, int, error) {
+	return m.allEvents(ctx, staffUserID, filter)
 }
 
 func TestWarehouseInventorySearchesCanonicalNamesBeforePagination(t *testing.T) {
@@ -143,5 +153,53 @@ func TestWarehouseEventDatesCoverTheSelectedVietnamDay(t *testing.T) {
 	})
 	if !errors.Is(err, apperror.ErrInvalidRequest) {
 		t.Fatalf("inverted date range: %v", err)
+	}
+}
+
+func TestAllWarehousesInventoryAndEventsScopeByRoleAndIncludeWarehouseNames(t *testing.T) {
+	_, memory := warehouseFixture()
+	curID := 1
+	pendingID := 2
+	store := inventoryReader{
+		warehouseMemory: memory,
+		allParcels: func(_ context.Context, staffUserID *int, pending bool, page *domain.Page) ([]domain.WarehouseParcel, int, error) {
+			if staffUserID != nil || pending || page == nil || page.Limit != 10 {
+				t.Fatalf("unexpected allParcels args: staff=%v pending=%t page=%+v", staffUserID, pending, page)
+			}
+			return []domain.WarehouseParcel{{
+				Shipment:                    domain.Shipment{ID: 5, TrackingCode: "CP-5", CurrentWarehouseID: &curID, PendingReceiveWarehouseID: &pendingID},
+				StatusCode:                  domain.ShipmentStatusInTransit,
+				CurrentWarehouseName:        "Kho Hà Nội",
+				PendingReceiveWarehouseName: "Kho Cầu Giấy",
+				NextWarehouseName:           "Kho Đà Nẵng",
+			}}, 1, nil
+		},
+		allEvents: func(_ context.Context, staffUserID *int, filter domain.WarehouseEventFilter) ([]domain.WarehouseEvent, int, error) {
+			if staffUserID == nil || *staffUserID != warehouseStaff.UserID || filter.Page.Limit != 10 {
+				t.Fatalf("expected staff-scoped allEvents: staff=%v filter=%+v", staffUserID, filter)
+			}
+			return []domain.WarehouseEvent{{
+				ShipmentTrackingEvent: domain.ShipmentTrackingEvent{ID: 9, ShipmentID: 5, WarehouseID: &curID},
+				TrackingCode:          "CP-5",
+				WarehouseName:         "Kho Hà Nội",
+				StatusCode:            domain.ShipmentStatusInTransit,
+			}}, 1, nil
+		},
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"items":[{"shipment":{"trackingCode":"CP-5","recipient":{"name":"An"},"items":[{"itemId":1,"name":"Sách","quantity":1}]}}]}`)
+	}))
+	defer server.Close()
+	uc := NewWarehouseUsecase(store, owner.NewCustomer(server.URL, "owner-key", server.Client()), memory)
+
+	items, total, err := uc.GetAllWarehousesInventory(t.Context(), warehouseAdmin, dto.InventoryListQuery{Mode: "stored", Page: 1, Limit: 10})
+	if err != nil || total != 1 || len(items) != 1 ||
+		items[0].Operation.CurrentWarehouseName != "Kho Hà Nội" ||
+		items[0].Operation.PendingReceiveWarehouseName != "Kho Cầu Giấy" {
+		t.Fatalf("all inventory = %+v total=%d err=%v", items, total, err)
+	}
+	events, evTotal, err := uc.ListAllWarehouseEvents(t.Context(), warehouseStaff, dto.WarehouseEventQuery{Page: 1, Limit: 10})
+	if err != nil || evTotal != 1 || len(events) != 1 || events[0].WarehouseName != "Kho Hà Nội" {
+		t.Fatalf("all events = %+v total=%d err=%v", events, evTotal, err)
 	}
 }

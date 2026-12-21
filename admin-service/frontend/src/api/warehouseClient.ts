@@ -89,8 +89,12 @@ export function createWarehouseClient(
 
     listWarehouseInventory: (id: number, query: DTO.InventoryListQuery = {}, signal?: AbortSignal) =>
       list<DTO.WarehouseInventoryParcel>('/warehouses/' + id + '/inventory', query, signal),
+    listAllWarehouseInventory: (query: DTO.InventoryListQuery = {}, signal?: AbortSignal) =>
+      list<DTO.WarehouseInventoryParcel>('/inventory', query, signal),
     listWarehouseEvents: (id: number, query: DTO.WarehouseEventQuery = {}, signal?: AbortSignal) =>
       list<DTO.WarehouseEvent>('/warehouses/' + id + '/events', query, signal),
+    listAllWarehouseEvents: (query: DTO.WarehouseEventQuery = {}, signal?: AbortSignal) =>
+      list<DTO.WarehouseEvent>('/warehouse-events', query, signal),
 
     listCustomerParcels: (query: DTO.CustomerParcelQuery = {}, signal?: AbortSignal) =>
       get<DTO.CustomerParcelPage>('/customer-parcels', query, signal),

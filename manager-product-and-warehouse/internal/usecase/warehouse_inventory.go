@@ -18,6 +18,33 @@ type WarehouseInventoryParcel struct {
 }
 
 func (uc *WarehouseUsecase) GetWarehouseInventory(ctx context.Context, actor Actor, warehouseID int, query dto.InventoryListQuery) ([]WarehouseInventoryParcel, int, error) {
+	return uc.loadInventory(ctx, query, func(ctx context.Context, pending bool, window *domain.Page) ([]domain.WarehouseParcel, int, error) {
+		var rows []domain.WarehouseParcel
+		var total int
+		var err error
+		err = uc.readAccessibleWarehouse(ctx, actor, warehouseID, func(ctx context.Context) error {
+			rows, total, err = uc.warehouses.ListWarehouseParcels(ctx, warehouseID, pending, window)
+			return err
+		})
+		return rows, total, err
+	})
+}
+
+func (uc *WarehouseUsecase) GetAllWarehousesInventory(ctx context.Context, actor Actor, query dto.InventoryListQuery) ([]WarehouseInventoryParcel, int, error) {
+	if err := requireWarehouseRole(actor); err != nil {
+		return nil, 0, err
+	}
+	var staffUserID *int
+	if actor.Role == RoleStaff {
+		id := actor.UserID
+		staffUserID = &id
+	}
+	return uc.loadInventory(ctx, query, func(ctx context.Context, pending bool, window *domain.Page) ([]domain.WarehouseParcel, int, error) {
+		return uc.warehouses.ListAccessibleWarehouseParcels(ctx, staffUserID, pending, window)
+	})
+}
+
+func (uc *WarehouseUsecase) loadInventory(ctx context.Context, query dto.InventoryListQuery, fetch func(context.Context, bool, *domain.Page) ([]domain.WarehouseParcel, int, error)) ([]WarehouseInventoryParcel, int, error) {
 	if query.Mode != "" && query.Mode != "stored" && query.Mode != "pending_receive" {
 		return nil, 0, apperror.ErrInvalidRequest
 	}
@@ -31,12 +58,7 @@ func (uc *WarehouseUsecase) GetWarehouseInventory(ctx context.Context, actor Act
 		// Names come from Customer. Apply the search before paginating its matches.
 		window = nil
 	}
-	var rows []domain.WarehouseParcel
-	var total int
-	err = uc.readAccessibleWarehouse(ctx, actor, warehouseID, func(ctx context.Context) error {
-		rows, total, err = uc.warehouses.ListWarehouseParcels(ctx, warehouseID, query.Mode == "pending_receive", window)
-		return err
-	})
+	rows, total, err := fetch(ctx, query.Mode == "pending_receive", window)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -65,8 +87,9 @@ func (uc *WarehouseUsecase) GetWarehouseInventory(ctx context.Context, actor Act
 			if search == "" || (matches >= page.Offset && len(result) < page.Limit) {
 				result = append(result, WarehouseInventoryParcel{Customer: parcel, Operation: dto.WarehouseParcelOperation{
 					ShipmentID: row.ID, TrackingCode: row.TrackingCode, CurrentStatus: row.StatusCode,
-					CurrentWarehouseID: row.CurrentWarehouseID, NextWarehouseID: row.NextWarehouseID,
-					NextWarehouseName: row.NextWarehouseName, PendingReceiveWarehouseID: row.PendingReceiveWarehouseID,
+					CurrentWarehouseID: row.CurrentWarehouseID, CurrentWarehouseName: row.CurrentWarehouseName,
+					NextWarehouseID: row.NextWarehouseID, NextWarehouseName: row.NextWarehouseName,
+					PendingReceiveWarehouseID: row.PendingReceiveWarehouseID, PendingReceiveWarehouseName: row.PendingReceiveWarehouseName,
 					ShipperID: row.ShipperID, AssignmentStatus: row.AssignmentStatus, UpdatedAt: row.UpdatedAt,
 				}})
 			}
@@ -92,33 +115,9 @@ func matchesWarehouseParcel(shipment owner.Snapshot, search string) bool {
 }
 
 func (uc *WarehouseUsecase) ListWarehouseEvents(ctx context.Context, actor Actor, warehouseID int, query dto.WarehouseEventQuery) ([]dto.WarehouseEvent, int, error) {
-	page, err := listPage(query.Page, query.Limit)
+	filter, err := parseWarehouseEventFilter(query)
 	if err != nil {
 		return nil, 0, err
-	}
-	filter := domain.WarehouseEventFilter{Page: page, TrackingCode: strings.TrimSpace(query.TrackingCode)}
-	if strings.ContainsRune(filter.TrackingCode, 0) {
-		return nil, 0, apperror.ErrInvalidRequest
-	}
-	// Date filters use the warehouse's Vietnam calendar day.
-	vietnam := time.FixedZone("UTC+7", 7*60*60)
-	if query.FromDate != "" {
-		from, err := time.ParseInLocation(time.DateOnly, query.FromDate, vietnam)
-		if err != nil {
-			return nil, 0, apperror.ErrInvalidRequest
-		}
-		filter.From = &from
-	}
-	if query.ToDate != "" {
-		to, err := time.ParseInLocation(time.DateOnly, query.ToDate, vietnam)
-		if err != nil {
-			return nil, 0, apperror.ErrInvalidRequest
-		}
-		before := to.AddDate(0, 0, 1)
-		filter.Before = &before
-	}
-	if filter.From != nil && filter.Before != nil && !filter.From.Before(*filter.Before) {
-		return nil, 0, apperror.ErrInvalidRequest
 	}
 	var rows []domain.WarehouseEvent
 	var total int
@@ -129,6 +128,62 @@ func (uc *WarehouseUsecase) ListWarehouseEvents(ctx context.Context, actor Actor
 	if err != nil {
 		return nil, 0, err
 	}
+	return mapWarehouseEvents(rows), total, nil
+}
+
+func (uc *WarehouseUsecase) ListAllWarehouseEvents(ctx context.Context, actor Actor, query dto.WarehouseEventQuery) ([]dto.WarehouseEvent, int, error) {
+	if err := requireWarehouseRole(actor); err != nil {
+		return nil, 0, err
+	}
+	filter, err := parseWarehouseEventFilter(query)
+	if err != nil {
+		return nil, 0, err
+	}
+	var staffUserID *int
+	if actor.Role == RoleStaff {
+		id := actor.UserID
+		staffUserID = &id
+	}
+	rows, total, err := uc.warehouses.ListAccessibleWarehouseEvents(ctx, staffUserID, filter)
+	if err != nil {
+		return nil, 0, err
+	}
+	return mapWarehouseEvents(rows), total, nil
+}
+
+func parseWarehouseEventFilter(query dto.WarehouseEventQuery) (domain.WarehouseEventFilter, error) {
+	page, err := listPage(query.Page, query.Limit)
+	if err != nil {
+		return domain.WarehouseEventFilter{}, err
+	}
+	filter := domain.WarehouseEventFilter{Page: page, TrackingCode: strings.TrimSpace(query.TrackingCode)}
+	if strings.ContainsRune(filter.TrackingCode, 0) {
+		return domain.WarehouseEventFilter{}, apperror.ErrInvalidRequest
+	}
+	// Date filters use the warehouse's Vietnam calendar day.
+	vietnam := time.FixedZone("UTC+7", 7*60*60)
+	if query.FromDate != "" {
+		from, err := time.ParseInLocation(time.DateOnly, query.FromDate, vietnam)
+		if err != nil {
+			return domain.WarehouseEventFilter{}, apperror.ErrInvalidRequest
+		}
+		filter.From = &from
+	}
+	if query.ToDate != "" {
+		to, err := time.ParseInLocation(time.DateOnly, query.ToDate, vietnam)
+		if err != nil {
+			return domain.WarehouseEventFilter{}, apperror.ErrInvalidRequest
+		}
+		before := to.AddDate(0, 0, 1)
+		filter.Before = &before
+	}
+	if filter.From != nil && filter.Before != nil && !filter.From.Before(*filter.Before) {
+		return domain.WarehouseEventFilter{}, apperror.ErrInvalidRequest
+	}
+	return filter, nil
+}
+
+func mapWarehouseEvents(rows []domain.WarehouseEvent) []dto.WarehouseEvent {
 	result := make([]dto.WarehouseEvent, 0, len(rows))
 	for _, row := range rows {
 		result = append(result, dto.WarehouseEvent{
@@ -138,7 +193,7 @@ func (uc *WarehouseUsecase) ListWarehouseEvents(ctx context.Context, actor Actor
 			AssignedShipperID: row.AssignedShipperID, Note: row.Note, ScannedAt: row.ScannedAt,
 		})
 	}
-	return result, total, nil
+	return result
 }
 
 func (uc *WarehouseUsecase) readAccessibleWarehouse(ctx context.Context, actor Actor, warehouseID int, read func(context.Context) error) error {

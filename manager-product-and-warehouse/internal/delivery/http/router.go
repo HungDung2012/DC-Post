@@ -52,6 +52,8 @@ func NewRouter(secret, internalAPIKey string, warehouses *handler.WarehouseHandl
 	api.GET("/warehouses/:warehouse_id/staff", adminOnly, warehouses.ListWarehouseStaff)
 	api.POST("/warehouses/:id/staff", adminOnly, warehouses.AssignStaff)
 	api.DELETE("/warehouses/:id/staff/:user_id", adminOnly, warehouses.RemoveStaff)
+	api.GET("/inventory", staffOrAdmin, warehouses.GetAllWarehousesInventory)
+	api.GET("/warehouse-events", staffOrAdmin, warehouses.ListAllWarehouseEvents)
 	api.GET("/warehouses/:warehouse_id/inventory", staffOrAdmin, warehouses.GetWarehouseInventory)
 	api.GET("/warehouses/:warehouse_id/events", staffOrAdmin, warehouses.ListWarehouseEvents)
 
