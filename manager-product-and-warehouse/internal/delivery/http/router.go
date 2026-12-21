@@ -49,6 +49,7 @@ func NewRouter(secret, internalAPIKey string, warehouses *handler.WarehouseHandl
 	api.POST("/warehouses", adminOnly, warehouses.CreateWarehouse)
 	api.GET("/warehouses", staffOrAdmin, warehouses.ListWarehouses)
 	api.PUT("/warehouses/:id", adminOnly, warehouses.UpdateWarehouse)
+	api.GET("/warehouses/:warehouse_id/staff", adminOnly, warehouses.ListWarehouseStaff)
 	api.POST("/warehouses/:id/staff", adminOnly, warehouses.AssignStaff)
 	api.DELETE("/warehouses/:id/staff/:user_id", adminOnly, warehouses.RemoveStaff)
 	api.GET("/warehouses/:warehouse_id/inventory", staffOrAdmin, warehouses.GetWarehouseInventory)

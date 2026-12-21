@@ -83,6 +83,7 @@ export function createWarehouseClient(
       list<DTO.Warehouse>('/warehouses', query, signal),
     createWarehouse: (data: DTO.WarehouseReq) => write<DTO.Warehouse>('POST', '/warehouses', data),
     updateWarehouse: (id: number, data: DTO.WarehouseReq) => write<DTO.Warehouse>('PUT', '/warehouses/' + id, data),
+    listStaff: (id: number, signal?: AbortSignal) => get<number[]>('/warehouses/' + id + '/staff', undefined, signal),
     assignStaff: (id: number, data: DTO.AssignStaffReq) => write<null>('POST', '/warehouses/' + id + '/staff', data),
     removeStaff: (id: number, userId: number) => write<null>('DELETE', '/warehouses/' + id + '/staff/' + userId),
 

@@ -38,6 +38,7 @@ test('Warehouse client sends the Warehouse URLs, bearer token and Go DTOs', asyn
   }, adapter)
   assert.deepEqual(await api.listWarehouses({ page: 2, limit: 10 }), { items: [warehouse], meta })
   await api.createWarehouse({ warehouse_name: 'Kho A', address: 'Hà Nội', is_drop_off: false })
+  await api.listStaff(7)
   await api.removeStaff(7, 9)
   await api.listCustomerParcels({ q: 'CP-42', page: 1, limit: 10 })
   await api.getCustomerParcel('CP #2')
@@ -49,6 +50,7 @@ test('Warehouse client sends the Warehouse URLs, bearer token and Go DTOs', asyn
   assert.deepEqual(calls, [
     ['get', '/warehouses', { page: 2, limit: 10 }, undefined, 'Bearer staff-token'],
     ['post', '/warehouses', undefined, { warehouse_name: 'Kho A', address: 'Hà Nội', is_drop_off: false }, 'Bearer staff-token'],
+    ['get', '/warehouses/7/staff', undefined, undefined, 'Bearer staff-token'],
     ['delete', '/warehouses/7/staff/9', undefined, undefined, 'Bearer staff-token'],
     ['get', '/customer-parcels', { q: 'CP-42', page: 1, limit: 10 }, undefined, 'Bearer staff-token'],
     ['get', '/customer-parcels/CP%20%232', undefined, undefined, 'Bearer staff-token'],

@@ -132,6 +132,15 @@ func (r *WarehouseRepository) RemoveStaff(ctx context.Context, staff domain.Ware
 	return err
 }
 
+func (r *WarehouseRepository) ListWarehouseStaff(ctx context.Context, warehouseID int) ([]int, error) {
+	rows, err := GetQuerier(ctx, r.pool).Query(ctx,
+		"SELECT user_id FROM warehouse_staff WHERE warehouse_id = $1 ORDER BY user_id", warehouseID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[int])
+}
+
 func (r *WarehouseRepository) HasStaff(ctx context.Context, warehouseID, userID int) (bool, error) {
 	var assigned bool
 	err := GetQuerier(ctx, r.pool).QueryRow(ctx, `

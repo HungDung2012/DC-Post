@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sort"
 	"strings"
 	"testing"
 
@@ -207,6 +208,17 @@ func (m *warehouseMemory) StaffUserExists(_ context.Context, id int) (bool, erro
 	return id == 22, nil
 }
 
+func (m *warehouseMemory) ListWarehouseStaff(_ context.Context, warehouseID int) ([]int, error) {
+	ids := make([]int, 0)
+	for staff := range m.staff {
+		if staff.WarehouseID == warehouseID {
+			ids = append(ids, staff.UserID)
+		}
+	}
+	sort.Ints(ids)
+	return ids, nil
+}
+
 func (m *warehouseMemory) AssignStaff(_ context.Context, staff domain.WarehouseStaff) error {
 	m.staff[staff] = true
 	return nil
@@ -262,7 +274,21 @@ func TestWarehouseManagementValidatesStaffAndWarehouse(t *testing.T) {
 	if err := uc.AssignStaff(ctx, warehouseAdmin, 3, dto.AssignStaffReq{UserID: 22}); err != nil || !m.staff[domain.WarehouseStaff{WarehouseID: 3, UserID: 22}] {
 		t.Fatalf("assign staff: %v", err)
 	}
+	assigned, err := uc.ListWarehouseStaff(ctx, warehouseAdmin, 3)
+	if err != nil || len(assigned) != 1 || assigned[0] != 22 {
+		t.Fatalf("list warehouse staff = %+v, %v", assigned, err)
+	}
+	if _, err := uc.ListWarehouseStaff(ctx, warehouseStaff, 3); !errors.Is(err, apperror.ErrForbidden) {
+		t.Fatalf("staff listed warehouse staff: %v", err)
+	}
+	if _, err := uc.ListWarehouseStaff(ctx, warehouseAdmin, 99); !errors.Is(err, apperror.ErrResourceNotFound) {
+		t.Fatalf("list unknown warehouse staff: %v", err)
+	}
 	if err := uc.RemoveStaff(ctx, warehouseAdmin, 3, 22); err != nil || m.staff[domain.WarehouseStaff{WarehouseID: 3, UserID: 22}] {
 		t.Fatalf("remove staff: %v", err)
+	}
+	empty, err := uc.ListWarehouseStaff(ctx, warehouseAdmin, 3)
+	if err != nil || empty == nil || len(empty) != 0 {
+		t.Fatalf("list empty warehouse staff = %#v, %v", empty, err)
 	}
 }

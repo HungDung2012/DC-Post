@@ -1,16 +1,24 @@
-import { useCallback, useState } from 'react'
-import { Button, Card, Form, Input, InputNumber, Select, Space, Switch, Table, Tag } from 'antd'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Alert, Button, Card, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Switch, Table, Tag, message } from 'antd'
 import type { TableColumnsType } from 'antd'
-import { EditOutlined, PlusOutlined, TeamOutlined } from '@ant-design/icons'
+import { DeleteOutlined, EditOutlined, PlusOutlined, TeamOutlined } from '@ant-design/icons'
+import adminApi from '../../api/client'
 import warehouseApi from '../../api/warehouseClient'
 import { useAuth } from '../../auth/AuthContext'
+import { roleLabels } from '../../auth/roles'
 import { LocationPickerMap } from '../../components/LocationPickerMap'
 import { parseCoordinates } from '../../components/locationPicker'
 import type { Warehouse, WarehouseReq } from '../../types/warehouse'
-import { integerIdRule, loadAllWarehouses, MutationModal, QueryError, useWarehousePagination, useWarehouseQuery, WarehouseHeading } from './warehouseUI'
+import { loadAllWarehouses, MutationModal, QueryError, useWarehousePagination, useWarehouseQuery, WarehouseHeading } from './warehouseUI'
 
 type WarehouseDialog = { kind: 'edit'; warehouse?: Warehouse } | { kind: 'staff'; warehouse: Warehouse }
-type StaffForm = { action: 'assign' | 'remove'; user_id: number }
+type StaffAccount = {
+  user_id: number
+  full_name: string
+  email: string
+  status?: string
+  roles?: { role_id: number; role_name: string }[]
+}
 const warehouseTypes = [
   { value: 'BRANCH', label: 'Bưu cục / Kho nhánh' },
   { value: 'HUB', label: 'Kho trung chuyển' },
@@ -90,21 +98,165 @@ export default function WarehousesPage() {
       <Form.Item name="is_drop_off" label="Điểm gửi hàng" valuePropName="checked"><Switch /></Form.Item>
     </MutationModal>}
 
-    {isAdmin && dialog?.kind === 'staff' && <MutationModal<StaffForm>
-      title={'Nhân viên kho · ' + dialog.warehouse.warehouse_name}
-      initialValues={{ action: 'assign' }} onClose={() => setDialog(undefined)} success="Đã cập nhật phân công nhân viên"
-      okText="Xác nhận"
-      onSave={({ action, user_id }) => action === 'assign'
-        ? warehouseApi.assignStaff(dialog.warehouse.warehouse_id, { user_id })
-        : warehouseApi.removeStaff(dialog.warehouse.warehouse_id, user_id)}>
-      <Form.Item name="action" label="Thao tác" rules={[{ required: true }]}>
-        <Select options={[{ value: 'assign', label: 'Phân công nhân viên' }, { value: 'remove', label: 'Gỡ nhân viên khỏi kho' }]} />
-      </Form.Item>
-      <Form.Item name="user_id" label="ID tài khoản nhân viên" rules={[integerIdRule]}>
-        <InputNumber min={1} max={2147483647} precision={0} style={{ width: '100%' }} />
-      </Form.Item>
-    </MutationModal>}
+    {isAdmin && dialog?.kind === 'staff' && <WarehouseStaffModal
+      warehouse={dialog.warehouse}
+      onClose={() => setDialog(undefined)} />}
   </div>
+}
+
+function WarehouseStaffModal({ warehouse, onClose }: { warehouse: Warehouse; onClose: () => void }) {
+  const [assignedIds, setAssignedIds] = useState<number[]>([])
+  const [accounts, setAccounts] = useState<StaffAccount[]>([])
+  const [selectedIds, setSelectedIds] = useState<number[]>([])
+  const [loading, setLoading] = useState(true)
+  const [submitting, setSubmitting] = useState(false)
+  const [removingId, setRemovingId] = useState<number | null>(null)
+  const [error, setError] = useState<string>()
+
+  const loadData = useCallback(async () => {
+    setLoading(true)
+    setError(undefined)
+    try {
+      const [staffIds, usersRes] = await Promise.all([
+        warehouseApi.listStaff(warehouse.warehouse_id),
+        adminApi.get('/admin/users', { params: { page: 1, limit: 100 } }),
+      ])
+      setAssignedIds(Array.isArray(staffIds) ? staffIds : [])
+      setAccounts(Array.isArray(usersRes.data?.data) ? usersRes.data.data : [])
+    } catch (err: any) {
+      setError(err?.message || err?.response?.data?.error || 'Không thể tải danh sách nhân viên kho')
+    } finally {
+      setLoading(false)
+    }
+  }, [warehouse.warehouse_id])
+
+  useEffect(() => {
+    void loadData()
+  }, [loadData])
+
+  const accountById = useMemo(() => {
+    const map = new Map<number, StaffAccount>()
+    for (const acc of accounts) map.set(acc.user_id, acc)
+    return map
+  }, [accounts])
+
+  const assignedSet = useMemo(() => new Set(assignedIds), [assignedIds])
+
+  const assignedRows = useMemo(() => assignedIds.map(id => {
+    const acc = accountById.get(id)
+    return {
+      user_id: id,
+      full_name: acc?.full_name || `Tài khoản #${id}`,
+      email: acc?.email || '—',
+      roles: acc?.roles ?? [],
+    }
+  }), [assignedIds, accountById])
+
+  const selectableOptions = useMemo(() => accounts
+    .filter(acc => acc.status !== 'inactive' && !assignedSet.has(acc.user_id))
+    .filter(acc => (acc.roles ?? []).some(r => r.role_name === 'WarehouseStaff' || r.role_name === 'Admin'))
+    .map(acc => {
+      const roleText = (acc.roles ?? [])
+        .map(r => (roleLabels as Record<string, string>)[r.role_name] ?? r.role_name)
+        .join(', ')
+      return {
+        value: acc.user_id,
+        label: `#${acc.user_id} · ${acc.full_name} (${acc.email})${roleText ? ` — ${roleText}` : ''}`,
+      }
+    }), [accounts, assignedSet])
+
+  const handleAssign = async () => {
+    if (selectedIds.length === 0) return
+    setSubmitting(true)
+    try {
+      for (const user_id of selectedIds) {
+        await warehouseApi.assignStaff(warehouse.warehouse_id, { user_id })
+      }
+      message.success(`Đã phân công ${selectedIds.length} nhân viên vào kho`)
+      setSelectedIds([])
+      await loadData()
+    } catch (err: any) {
+      message.error(err?.message || 'Không thể phân công nhân viên')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const handleRemove = async (userId: number) => {
+    setRemovingId(userId)
+    try {
+      await warehouseApi.removeStaff(warehouse.warehouse_id, userId)
+      message.success('Đã gỡ nhân viên khỏi kho')
+      await loadData()
+    } catch (err: any) {
+      message.error(err?.message || 'Không thể gỡ nhân viên khỏi kho')
+    } finally {
+      setRemovingId(null)
+    }
+  }
+
+  return <Modal
+    open
+    width={720}
+    title={'Nhân viên kho · ' + warehouse.warehouse_name}
+    onCancel={onClose}
+    footer={<Button onClick={onClose}>Đóng</Button>}
+    destroyOnClose>
+    <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+      {error && <Alert type="error" showIcon message={error}
+        action={<Button size="small" onClick={() => void loadData()}>Thử lại</Button>} />}
+
+      <Space.Compact style={{ width: '100%' }}>
+        <Select
+          mode="multiple"
+          allowClear
+          showSearch
+          optionFilterProp="label"
+          style={{ width: '100%' }}
+          placeholder="Chọn một hoặc nhiều nhân viên kho / quản trị viên để phân công..."
+          value={selectedIds}
+          onChange={setSelectedIds}
+          options={selectableOptions}
+          loading={loading}
+          notFoundContent={loading ? 'Đang tải...' : 'Không còn nhân viên kho phù hợp để thêm'}
+        />
+        <Button type="primary" icon={<PlusOutlined />} loading={submitting}
+          disabled={selectedIds.length === 0} onClick={() => void handleAssign()}>
+          Thêm
+        </Button>
+      </Space.Compact>
+
+      <Table
+        rowKey="user_id"
+        size="small"
+        loading={loading}
+        pagination={false}
+        locale={{ emptyText: 'Kho này chưa có nhân viên nào được phân công.' }}
+        dataSource={assignedRows}
+        columns={[
+          { title: 'ID', dataIndex: 'user_id', width: 70 },
+          { title: 'Họ và tên', dataIndex: 'full_name', width: 170 },
+          { title: 'Email', dataIndex: 'email' },
+          {
+            title: 'Vai trò', dataIndex: 'roles', width: 170,
+            render: (roles: StaffAccount['roles']) => (roles ?? []).map(role =>
+              <Tag key={role.role_id} color={role.role_name === 'WarehouseStaff' ? 'cyan' : 'blue'}>
+                {(roleLabels as Record<string, string>)[role.role_name] ?? role.role_name}
+              </Tag>),
+          },
+          {
+            title: 'Thao tác', width: 90,
+            render: (_, row) => <Popconfirm
+              title="Gỡ nhân viên khỏi kho này?"
+              okText="Gỡ" cancelText="Hủy"
+              onConfirm={() => void handleRemove(row.user_id)}>
+              <Button danger size="small" icon={<DeleteOutlined />} loading={removingId === row.user_id}>Gỡ</Button>
+            </Popconfirm>,
+          },
+        ]}
+      />
+    </Space>
+  </Modal>
 }
 
 function WarehouseTopologyFields({ warehouseID }: { warehouseID?: number }) {

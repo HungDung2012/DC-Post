@@ -44,6 +44,13 @@ func (m warehouseMock) ListWarehouseEvents(_ context.Context, actor usecase.Acto
 	return []dto.WarehouseEvent{{EventID: 2, ShipmentID: 7, TrackingCode: "DC-7", WarehouseID: &id, WarehouseName: "Central Office"}}, 3, nil
 }
 
+func (m warehouseMock) ListWarehouseStaff(_ context.Context, actor usecase.Actor, id int) ([]int, error) {
+	if actor.Role != "ADMIN" || id != 3 {
+		m.t.Fatalf("unexpected list staff: %+v %d", actor, id)
+	}
+	return []int{19, 22}, nil
+}
+
 func (m warehouseMock) RemoveStaff(_ context.Context, actor usecase.Actor, id, userID int) error {
 	if actor.Role != "ADMIN" || id != 3 || userID != 19 {
 		m.t.Fatalf("unexpected removal: %+v %d %d", actor, id, userID)
@@ -54,7 +61,7 @@ func (m warehouseMock) RemoveStaff(_ context.Context, actor usecase.Actor, id, u
 func TestWarehouseRoutes(t *testing.T) {
 	router := delivery.NewRouter(jwtSecret, "", handler.NewWarehouseHandler(warehouseMock{t: t}), handler.NewShipmentHandler(nil))
 	for _, route := range []struct{ method, path string }{
-		{"POST", "/warehouses"}, {"PUT", "/warehouses/3"}, {"POST", "/warehouses/3/staff"}, {"DELETE", "/warehouses/3/staff/19"},
+		{"POST", "/warehouses"}, {"PUT", "/warehouses/3"}, {"GET", "/warehouses/3/staff"}, {"POST", "/warehouses/3/staff"}, {"DELETE", "/warehouses/3/staff/19"},
 	} {
 		expectResponse(t, request(t, router, route.method, "/api/v1"+route.path, "STAFF", ""), 403, "ERR_FORBIDDEN")
 	}
@@ -64,6 +71,7 @@ func TestWarehouseRoutes(t *testing.T) {
 		expectResponse(t, request(t, router, route.method, "/api/v1"+route.path, "CUSTOMER", ""), 403, "ERR_FORBIDDEN")
 	}
 	expectResponse(t, request(t, router, "GET", "/api/v1/warehouses/3/inventory?mode=pending_receive&search=DC-7", "STAFF", ""), 403, "ERR_WAREHOUSE_ACCESS_DENIED")
+	expectResponse(t, request(t, router, "GET", "/api/v1/warehouses/3/staff", "ADMIN", ""), 200, `"success":true`, `"data":[19,22]`)
 	expectResponse(t, request(t, router, "DELETE", "/api/v1/warehouses/3/staff/19", "ADMIN", ""), 200, `"success":true`)
 }
 

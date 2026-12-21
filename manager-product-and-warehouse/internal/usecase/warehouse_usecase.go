@@ -17,6 +17,7 @@ type WarehouseStore interface {
 	domain.WarehouseRepository
 	UpdateWarehouseFields(ctx context.Context, warehouse *domain.Warehouse, isDropOff *bool, fields domain.WarehouseUpdateFields) error
 	StaffUserExists(ctx context.Context, userID int) (bool, error)
+	ListWarehouseStaff(ctx context.Context, warehouseID int) ([]int, error)
 	ListWarehouseParcels(ctx context.Context, warehouseID int, pending bool, page *domain.Page) ([]domain.WarehouseParcel, int, error)
 	ListWarehouseEvents(ctx context.Context, warehouseID int, filter domain.WarehouseEventFilter) ([]domain.WarehouseEvent, int, error)
 }
@@ -148,6 +149,26 @@ func warehouseResponse(warehouse domain.Warehouse) dto.WarehouseResponse {
 	return dto.WarehouseResponse{
 		WarehouseSummary: warehouseSummary(warehouse), Address: warehouse.Address, IsDropOff: warehouse.IsDropOff,
 	}
+}
+
+func (uc *WarehouseUsecase) ListWarehouseStaff(ctx context.Context, actor Actor, warehouseID int) ([]int, error) {
+	if err := requireAdmin(actor); err != nil {
+		return nil, err
+	}
+	if !validID(warehouseID) {
+		return nil, apperror.ErrInvalidRequest
+	}
+	if _, err := uc.warehouses.GetWarehouseByID(ctx, warehouseID); err != nil {
+		return nil, err
+	}
+	ids, err := uc.warehouses.ListWarehouseStaff(ctx, warehouseID)
+	if err != nil {
+		return nil, err
+	}
+	if ids == nil {
+		return []int{}, nil
+	}
+	return ids, nil
 }
 
 func (uc *WarehouseUsecase) AssignStaff(ctx context.Context, actor Actor, warehouseID int, req dto.AssignStaffReq) error {

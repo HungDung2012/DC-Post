@@ -16,6 +16,7 @@ type WarehouseService interface {
 	CreateWarehouse(context.Context, usecase.Actor, dto.WarehouseReq) (dto.WarehouseResponse, error)
 	ListWarehouses(context.Context, usecase.Actor, dto.WarehouseListQuery) ([]dto.WarehouseResponse, int, error)
 	UpdateWarehouse(context.Context, usecase.Actor, int, dto.WarehouseReq) (dto.WarehouseResponse, error)
+	ListWarehouseStaff(context.Context, usecase.Actor, int) ([]int, error)
 	AssignStaff(context.Context, usecase.Actor, int, dto.AssignStaffReq) error
 	RemoveStaff(context.Context, usecase.Actor, int, int) error
 	GetWarehouseInventory(context.Context, usecase.Actor, int, dto.InventoryListQuery) ([]usecase.WarehouseInventoryParcel, int, error)
@@ -63,6 +64,15 @@ func (h *WarehouseHandler) UpdateWarehouse(c *gin.Context) {
 	}
 	result, err := h.service.UpdateWarehouse(c.Request.Context(), middleware.ActorFromContext(c), id, req)
 	respond(c, result, err, http.StatusOK, "Cập nhật kho thành công")
+}
+
+func (h *WarehouseHandler) ListWarehouseStaff(c *gin.Context) {
+	id, ok := pathID(c, "warehouse_id")
+	if !ok {
+		return
+	}
+	result, err := h.service.ListWarehouseStaff(c.Request.Context(), middleware.ActorFromContext(c), id)
+	respond(c, result, err, http.StatusOK, "OK")
 }
 
 func (h *WarehouseHandler) AssignStaff(c *gin.Context) {
