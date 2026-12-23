@@ -11,6 +11,7 @@ services:
       - "127.0.0.1:5433:5432"
     volumes:
       - dcpost_all_admin_pg:/var/lib/postgresql/data
+      - ./docker/initdb/admin:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "shipment_admin"]
       interval: 3s
@@ -27,6 +28,7 @@ services:
       - "127.0.0.1:5434:5432"
     volumes:
       - dcpost_all_wh_pg:/var/lib/postgresql/data
+      - ./docker/initdb/warehouse:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "dc_post"]
       interval: 3s
@@ -54,6 +56,7 @@ services:
       - "127.0.0.1:3307:3306"
     volumes:
       - dcpost_all_cust_mysql:/var/lib/mysql
+      - ./docker/initdb/customer:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "MYSQL_PWD=dcpost_cust_dev mysql -h 127.0.0.1 -u customer -D customer_dev -e 'SELECT 1'"]
       interval: 3s
