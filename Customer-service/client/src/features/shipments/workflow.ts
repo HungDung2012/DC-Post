@@ -53,6 +53,29 @@ export function shippingPayerLabel(shippingPayer?: ShippingPayer): string {
   return shippingPayer === "RECIPIENT" ? "Người nhận" : "Người gửi";
 }
 
+export function applyDropOffSender(
+  sender: Contact,
+  dropOff?: { name: string; address: string; latitude?: number | null; longitude?: number | null } | null,
+): Contact {
+  if (!dropOff) {
+    return {
+      ...sender,
+      address: "",
+      latitude: null,
+      longitude: null,
+      addressNote: "",
+    };
+  }
+  const hasCoords = dropOff.latitude != null && dropOff.longitude != null;
+  return {
+    ...sender,
+    address: dropOff.address,
+    latitude: hasCoords ? dropOff.latitude : null,
+    longitude: hasCoords ? dropOff.longitude : null,
+    addressNote: "",
+  };
+}
+
 export function publicTrackingRefreshInterval(sourceStatus?: string | null, errorStatus?: number): number | false {
   if (!sourceStatus || terminal.has(sourceStatus) || stoppedByHttp(errorStatus)) return false;
   return 15000;

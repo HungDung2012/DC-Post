@@ -158,3 +158,46 @@ test('vẫn đối soát yêu cầu hủy chưa rõ kết quả, dừng khi xác
   assert.equal(shipmentRefreshInterval({ shipment: { syncStatus: 'SYNCED', cancellationStatus: 'UNKNOWN' }, tracking: { sourceStatus: 'IN_TRANSIT' } }), 15000);
   assert.equal(shipmentRefreshInterval({ shipment: { syncStatus: 'SYNCED', cancellationStatus: 'CONFIRMED' }, tracking: { sourceStatus: 'IN_TRANSIT' } }), false);
 });
+
+test('chọn gửi tại bưu cục tự đồng bộ địa chỉ và tọa độ bưu cục vào người gửi', () => {
+  assert.equal(typeof workflow.applyDropOffSender, 'function');
+  const sender = {
+    name: 'Nguyễn Văn A',
+    phone: '0901234567',
+    address: '',
+    latitude: 21.01,
+    longitude: 105.81,
+    addressNote: 'Ngõ 5',
+  };
+  const synced = workflow.applyDropOffSender(sender, {
+    name: 'Bưu cục Hà Đông',
+    address: 'Ngõ 104 Đại An, Hà Đông, Hà Nội',
+    latitude: 20.9806,
+    longitude: 105.7879,
+  });
+  assert.deepEqual(synced, {
+    name: 'Nguyễn Văn A',
+    phone: '0901234567',
+    address: 'Ngõ 104 Đại An, Hà Đông, Hà Nội',
+    latitude: 20.9806,
+    longitude: 105.7879,
+    addressNote: '',
+  });
+  const parsed = shipmentSchema.safeParse({
+    ...validShipment(),
+    sender: synced,
+    pickupMethod: 'DROP_OFF',
+    dropOffWarehouseId: 1,
+  });
+  assert.equal(parsed.success, true);
+
+  const cleared = workflow.applyDropOffSender(sender, null);
+  assert.deepEqual(cleared, {
+    name: 'Nguyễn Văn A',
+    phone: '0901234567',
+    address: '',
+    latitude: null,
+    longitude: null,
+    addressNote: '',
+  });
+});

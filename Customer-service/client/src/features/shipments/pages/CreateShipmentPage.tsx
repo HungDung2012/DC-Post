@@ -34,7 +34,7 @@ import { http } from "@/lib/http";
 import { errorMessage, money, safeId } from "@/lib/format";
 import { createShipment, quoteShipment } from "../api";
 import { declaredTotal, emptyShipment, shipmentSchema } from "../schemas";
-import { createShipmentBody, recipientCollectTotal, shipmentContentKey, shippingPayerLabel } from "../workflow";
+import { applyDropOffSender, createShipmentBody, recipientCollectTotal, shipmentContentKey, shippingPayerLabel } from "../workflow";
 import { CreatedShipmentReceipt } from "../ShipmentReceipt";
 import type { ShipmentForm, ValidShipmentForm } from "../schemas";
 import type { CreateShipmentRequest, ShipmentCreated } from "../types";
@@ -69,6 +69,13 @@ export function CreateShipmentPage() {
   );
   const clickLock = useRef(false);
   const prefilled = useRef(false);
+  const homePickupLocation = useRef<{
+    address: string;
+    latitude?: number | null;
+    longitude?: number | null;
+    addressNote?: string | null;
+  } | null>(null);
+  const previousPickupMethod = useRef<ShipmentForm["pickupMethod"]>("HOME_PICKUP");
   const form = useForm<ShipmentForm, unknown, ValidShipmentForm>({
     resolver: zodResolver(shipmentSchema),
     defaultValues: emptyShipment,
@@ -105,16 +112,48 @@ export function CreateShipmentPage() {
     staleTime: 60000,
     retry: false,
   });
-  const selectedDropOff = values.pickupMethod === "DROP_OFF"
+  const isDropOff = values.pickupMethod === "DROP_OFF";
+  const selectedDropOff = isDropOff
     ? dropOffs.data?.items.find(item => item.warehouseId === values.dropOffWarehouseId)
     : undefined;
   useEffect(() => {
     const selected = values.dropOffWarehouseId;
-    if (selected != null && (values.pickupMethod !== "DROP_OFF" ||
+    if (selected != null && (!isDropOff ||
       (dropOffs.data && !dropOffs.data.items.some(item => item.warehouseId === selected)))) {
       setValue("dropOffWarehouseId", null, { shouldValidate: true });
     }
-  }, [values.pickupMethod, values.dropOffWarehouseId, dropOffs.data, setValue]);
+  }, [isDropOff, values.dropOffWarehouseId, dropOffs.data, setValue]);
+  useEffect(() => {
+    const prev = previousPickupMethod.current;
+    previousPickupMethod.current = values.pickupMethod;
+    if (prev !== "DROP_OFF" && isDropOff) {
+      const current = getValues("sender");
+      homePickupLocation.current = {
+        address: current.address,
+        latitude: current.latitude ?? null,
+        longitude: current.longitude ?? null,
+        addressNote: current.addressNote ?? "",
+      };
+    } else if (prev === "DROP_OFF" && !isDropOff) {
+      const saved = homePickupLocation.current;
+      if (saved) {
+        setValue("sender.address", saved.address, { shouldValidate: false });
+        setValue("sender.latitude", saved.latitude ?? null, { shouldValidate: false });
+        setValue("sender.longitude", saved.longitude ?? null, { shouldValidate: false });
+        setValue("sender.addressNote", saved.addressNote ?? "", { shouldValidate: false });
+      }
+      return;
+    }
+    if (!isDropOff) return;
+    const synced = applyDropOffSender(getValues("sender"), selectedDropOff ?? null);
+    setValue("sender.address", synced.address, { shouldValidate: Boolean(selectedDropOff) });
+    setValue("sender.latitude", synced.latitude ?? null, { shouldValidate: false });
+    setValue("sender.longitude", synced.longitude ?? null, { shouldValidate: false });
+    setValue("sender.addressNote", synced.addressNote ?? "", { shouldValidate: false });
+    if (!selectedDropOff) {
+      form.clearErrors(["sender.address", "sender.latitude", "sender.longitude", "sender.addressNote"]);
+    }
+  }, [isDropOff, selectedDropOff, getValues, setValue, form]);
   const profile = useQuery({
     queryKey: ["profile", account?.id],
     queryFn: async ({ signal }) =>
@@ -288,7 +327,11 @@ export function CreateShipmentPage() {
     });
   }
   async function next() {
-    if (await trigger(stepFields[step], { shouldFocus: true }))
+    const fieldsToValidate: FieldPath<ShipmentForm>[] =
+      step === 0 && isDropOff && !selectedDropOff
+        ? ["sender.name", "sender.phone", "pickupMethod", "dropOffWarehouseId"]
+        : stepFields[step];
+    if (await trigger(fieldsToValidate, { shouldFocus: true }))
       setStep((s) => Math.min(3, s + 1));
   }
   const renderError = (message?: string) =>
@@ -301,19 +344,29 @@ export function CreateShipmentPage() {
     kind: "sender" | "recipient",
     key: "name" | "phone" | "address",
     label: string,
+    options?: { readOnly?: boolean; placeholder?: string; required?: boolean },
   ) => {
     const name = `${kind}.${key}` as const;
-    const error = errors[kind]?.[key];
+    const error = options?.readOnly ? undefined : errors[kind]?.[key];
     return (
       <label
         className={`${styles.field} ${key === "address" ? styles.fullWidth : ""}`}
       >
         <span className={styles.label}>
           {label}
-          <b>*</b>
+          {options?.required !== false && <b>*</b>}
         </span>
         <input
           className={styles.input}
+          readOnly={options?.readOnly}
+          aria-readonly={options?.readOnly || undefined}
+          tabIndex={options?.readOnly ? -1 : undefined}
+          style={
+            options?.readOnly
+              ? { backgroundColor: "#f3f4f6", color: "#4b5563", cursor: "not-allowed" }
+              : undefined
+          }
+          placeholder={options?.placeholder}
           aria-invalid={Boolean(error)}
           aria-describedby={error ? `${kind}-${key}-error` : undefined}
           maxLength={key === "address" ? 500 : key === "name" ? 255 : 30}
@@ -491,7 +544,18 @@ export function CreateShipmentPage() {
                       <div className={styles.formGrid}>
                         {contactInput("sender", "name", "Họ và tên người gửi")}
                         {contactInput("sender", "phone", "Số điện thoại")}
-                        {contactInput("sender", "address", "Địa chỉ lấy hàng")}
+                        {contactInput(
+                          "sender",
+                          "address",
+                          isDropOff ? "Địa chỉ lấy hàng (theo bưu cục đã chọn)" : "Địa chỉ lấy hàng",
+                          isDropOff
+                            ? {
+                                readOnly: true,
+                                required: false,
+                                placeholder: "Tự động điền khi chọn bưu cục nhận hàng bên dưới",
+                              }
+                            : undefined,
+                        )}
                       </div>
                       <fieldset className={styles.choiceGroup}>
                         <legend className={styles.sectionTitle}>
@@ -568,7 +632,7 @@ export function CreateShipmentPage() {
                           {dropOffs.data?.items.length === 0 && <p>Chưa có bưu cục nhận hàng. Bạn có thể chọn lấy hàng tận nơi.</p>}
                         </div>
                       )}
-                      {contactLocation("sender")}
+                      {!isDropOff && contactLocation("sender")}
                     </section>
                   )}
                   {step === 1 && (
