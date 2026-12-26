@@ -1,0 +1,239 @@
+name: dcpost-all
+
+services:
+  admin-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: shipment_admin
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: dcpost_admin_dev
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - dcpost_all_admin_pg:/var/lib/postgresql/data
+      - ./docker/initdb/admin:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "shipment_admin"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  warehouse-postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: dc_post
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: dcpost_wh_dev
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - dcpost_all_wh_pg:/var/lib/postgresql/data
+      - ./docker/initdb/warehouse:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "dc_post"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  warehouse-migrate:
+    image: migrate/migrate:v4.18.3
+    depends_on:
+      warehouse-postgres:
+        condition: service_healthy
+    volumes:
+      - ./manager-product-and-warehouse/migrations:/migrations:ro
+    command: ["-path", "/migrations", "-database", "postgres://postgres:dcpost_wh_dev@warehouse-postgres:5432/dc_post?sslmode=disable&x-migrations-table=manager_product_warehouse_schema_migrations", "up"]
+
+  customer-mysql:
+    image: mysql:8.4@sha256:da906917ca4ace3ba55538b7c2ee97a9bc865ef14a4b6920b021f0249d603f3d
+    environment:
+      MYSQL_DATABASE: customer_dev
+      MYSQL_USER: customer
+      MYSQL_PASSWORD: dcpost_cust_dev
+      MYSQL_ROOT_PASSWORD: dcpost_cust_root
+      TZ: UTC
+    ports:
+      - "127.0.0.1:3307:3306"
+    volumes:
+      - dcpost_all_cust_mysql:/var/lib/mysql
+      - ./docker/initdb/customer:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=dcpost_cust_dev mysql -h 127.0.0.1 -u customer -D customer_dev -e 'SELECT 1'"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  kafka:
+    image: apache/kafka:3.9.1
+    hostname: kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:19092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://127.0.0.1:19092
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 1
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      CLUSTER_ID: 4L6g3nShT-eMCtK--X86sw
+    ports:
+      - "127.0.0.1:19092:19092"
+    volumes:
+      - dcpost_all_kafka:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 20s
+      retries: 12
+
+  admin-api:
+    build:
+      context: ./admin-service/backend
+    environment:
+      APP_HOST: "0.0.0.0"
+      APP_PORT: "8080"
+      DB_HOST: admin-postgres
+      DB_PORT: "5432"
+      DB_USER: postgres
+      DB_PASSWORD: dcpost_admin_dev
+      DB_NAME: shipment_admin
+      DB_SCHEMA_MODE: standalone
+      DB_SSLMODE: disable
+      JWT_SECRET: "${JWT_SECRET:?Run start-all-docker.ps1 or set JWT_SECRET}"
+      CORS_ORIGINS: "http://localhost:5173,http://127.0.0.1:5173,http://localhost:5174,http://127.0.0.1:5174"
+      ADMIN_NAME: "${ADMIN_NAME:-Admin DC-Post}"
+      ADMIN_EMAIL: "${ADMIN_EMAIL:-admin@gmail.com}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-12345678}"
+      KAFKA_BROKERS: "kafka:9092"
+      KAFKA_TOPIC: "shipper-gps"
+      KAFKA_GROUP_ID: "shipment-gps-tracking"
+      KAFKA_INSTANCE_ID: "local-single"
+      INTERNAL_STAFF_API_KEY: "${ADMIN_INTERNAL_STAFF_API_KEY:?Set ADMIN_INTERNAL_STAFF_API_KEY}"
+      WAREHOUSE_BASE_URL: "http://warehouse-api:8082"
+      WAREHOUSE_API_KEY: "${WAREHOUSE_INTERNAL_API_KEY:?Set WAREHOUSE_INTERNAL_API_KEY}"
+      CUSTOMER_GPS_API_KEY: "${CUSTOMER_GPS_API_KEY:?Set CUSTOMER_GPS_API_KEY}"
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      admin-postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  warehouse-api:
+    build:
+      context: ./manager-product-and-warehouse
+    environment:
+      HTTP_PORT: "8082"
+      DB_DSN: "postgres://postgres:dcpost_wh_dev@warehouse-postgres:5432/dc_post?sslmode=disable"
+      JWT_SECRET: "${JWT_SECRET:?Run start-all-docker.ps1 or set JWT_SECRET}"
+      INTERNAL_API_KEY: "${WAREHOUSE_INTERNAL_API_KEY:?Set WAREHOUSE_INTERNAL_API_KEY}"
+      CUSTOMER_BASE_URL: "http://customer-api:8080"
+      CUSTOMER_READ_API_KEY: "${CUSTOMER_READ_API_KEY:?Set CUSTOMER_READ_API_KEY}"
+      ADMIN_BASE_URL: "http://admin-api:8080"
+      ADMIN_API_KEY: "${ADMIN_INTERNAL_STAFF_API_KEY:?Set ADMIN_INTERNAL_STAFF_API_KEY}"
+    ports:
+      - "127.0.0.1:8082:8082"
+    depends_on:
+      warehouse-postgres:
+        condition: service_healthy
+      warehouse-migrate:
+        condition: service_completed_successfully
+      admin-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8082/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  customer-api:
+    build:
+      context: ./Customer-service/server
+    environment:
+      JAVA_TOOL_OPTIONS: "-Xms32m -Xmx256m -XX:+UseSerialGC"
+      SERVER_PORT: "8080"
+      DB_URL: "jdbc:mysql://customer-mysql:3306/customer_dev?connectionTimeZone=UTC"
+      DB_USERNAME: customer
+      DB_PASSWORD: dcpost_cust_dev
+      CORS_ALLOWED_ORIGINS: "http://localhost:5173,http://127.0.0.1:5173"
+      JWT_SECRET: "${CUSTOMER_JWT_SECRET:?Set CUSTOMER_JWT_SECRET}"
+      AUTH_COOKIE_SECURE: "false"
+      PRICING_MODE: "LOCAL"
+      PRICING_FIRST_KG_FEE: "20000"
+      PRICING_ADDITIONAL_KG_FEE: "5000"
+      WAREHOUSE_BASE_URL: "http://warehouse-api:8082"
+      SHIPPING_BASE_URL: "http://warehouse-api:8082"
+      WAREHOUSE_API_KEY: "${WAREHOUSE_INTERNAL_API_KEY:?Set WAREHOUSE_INTERNAL_API_KEY}"
+      INTERNAL_WAREHOUSE_READ_API_KEY: "${CUSTOMER_READ_API_KEY:?Set CUSTOMER_READ_API_KEY}"
+      ADMIN_GPS_BASE_URL: "http://admin-api:8080"
+      ADMIN_GPS_API_KEY: "${CUSTOMER_GPS_API_KEY:?Set CUSTOMER_GPS_API_KEY}"
+      WEB_BASE_URL: "http://localhost:5173"
+      SHIPMENT_SYNC_ENABLED: "true"
+      SHIPMENT_SYNC_INTERVAL_MS: "2000"
+      SHIPMENT_SYNC_INITIAL_DELAY_MS: "2000"
+    ports:
+      - "127.0.0.1:18080:8080"
+    depends_on:
+      customer-mysql:
+        condition: service_healthy
+      warehouse-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/v1/public/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 25s
+
+  shipflow-ui:
+    build:
+      context: ./admin-service/frontend
+      args:
+        VITE_API_URL: "http://localhost:8080/api/v1"
+        VITE_WAREHOUSE_API_URL: "http://localhost:8082/api/v1"
+    ports:
+      - "127.0.0.1:5174:80"
+    depends_on:
+      admin-api:
+        condition: service_healthy
+      warehouse-api:
+        condition: service_healthy
+
+  customer-ui:
+    build:
+      context: ./Customer-service/client
+      args:
+        VITE_API_BASE_URL: "http://localhost:18080"
+    ports:
+      - "127.0.0.1:5173:80"
+    depends_on:
+      customer-api:
+        condition: service_healthy
+
+networks:
+  default:
+    name: dcpost-all-net
+    driver: bridge
+
+volumes:
+  dcpost_all_admin_pg:
+    name: dcpost_all_admin_pg
+  dcpost_all_wh_pg:
+    name: dcpost_all_wh_pg
+  dcpost_all_cust_mysql:
+    name: dcpost_all_cust_mysql
+  dcpost_all_kafka:
+    name: dcpost_all_kafka
